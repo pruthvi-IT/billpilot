@@ -544,7 +544,7 @@ def test_postgresql_concurrent_execution_creation_and_skip_locked() -> None:
                 id=suite_id,
                 project_id=proj_id,
                 name="PG Concurrency Suite",
-                billing_policy_text="Policy",
+                billing_policy="Policy",
                 status="approved",
                 extracted_rules={"trial_days": 14},
                 proposed_configuration={
@@ -560,7 +560,7 @@ def test_postgresql_concurrent_execution_creation_and_skip_locked() -> None:
                 },
             )
         )
-        for idx, s_type in enumerate(("free_trial", "first_paid_invoice", "renewal")):
+        for idx, s_type in enumerate(("free_trial", "first_paid_invoice", "subscription_renewal")):
             db.add(
                 TestScenario(
                     test_suite_id=suite_id,

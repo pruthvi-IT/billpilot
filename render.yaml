@@ -1,0 +1,66 @@
+services:
+  - type: web
+    name: billpilot-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_BILLING_METER_EVENT_NAME
+        value: billingcrash_completed_test_suites
+      - key: STRIPE_BILLING_METER_ID
+        sync: false
+      - key: STRIPE_BILLING_PRICE_ID
+        sync: false
+      - key: STRIPE_BILLING_CUSTOMER_ID
+        sync: false
+      - key: STRIPE_BILLING_SUBSCRIPTION_ID
+        sync: false
+      - key: BILLING_UNIT_PRICE_MINOR
+        value: "200"
+      - key: BILLING_CURRENCY
+        value: USD
+      - key: BILLING_USAGE_REPORTING_ENABLED
+        value: "true"
+      - key: BILLING_PAYMENT_COLLECTION_ENABLED
+        value: "true"
+      - key: BILLING_DEMO_INVOICE_FINALIZATION_ENABLED
+        value: "true"
+      - key: DEMO_ACCOUNT_EMAIL
+        sync: false
+      - key: DEMO_ACCOUNT_PASSWORD_HASH
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "60"
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: MAX_LOGIN_ATTEMPTS_PER_MINUTE
+        value: "5"
+      - key: MAX_AI_REQUESTS_PER_MINUTE
+        value: "5"
+      - key: MAX_EXECUTIONS_PER_HOUR
+        value: "5"
+      - key: MAX_CONCURRENT_EXECUTIONS
+        value: "1"
+      - key: MAX_DAILY_EXECUTIONS
+        value: "20"

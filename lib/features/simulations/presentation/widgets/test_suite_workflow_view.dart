@@ -12,6 +12,8 @@ import '../../../../shared/widgets/app_buttons.dart';
 import '../../../../shared/widgets/layout_widgets.dart';
 import '../../../../shared/widgets/state_views.dart';
 import '../../../projects/presentation/widgets/test_suite_status_badge.dart';
+import '../../domain/entities/billing_configuration.dart';
+import '../../domain/entities/billing_rules.dart';
 import '../cubit/execution_cubit.dart';
 import '../cubit/execution_state.dart';
 import '../cubit/test_suite_workflow_cubit.dart';
@@ -284,6 +286,11 @@ class _AiAnalysisStage extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.lg),
           ],
+          _IntentVsConfigStrip(
+            analysis: analysis,
+            proposed: state.proposedConfiguration,
+          ),
+          const SizedBox(height: AppSpacing.lg),
           if (isWide)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -585,6 +592,153 @@ class _ApprovedBanner extends StatelessWidget {
                 onPressed: onRunSimulation,
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IntentVsConfigStrip extends StatelessWidget {
+  const _IntentVsConfigStrip({required this.analysis, required this.proposed});
+
+  final BillingPolicyAnalysis analysis;
+  final BillingConfiguration proposed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final textTheme = Theme.of(context).textTheme;
+    final rules = analysis.rules;
+
+    final expectedDiscount = rules.firstPaidMonthDiscountPercent ?? 0;
+    final proposedDiscount = proposed.discountEnabled
+        ? proposed.discountPercent
+        : 0;
+    final discountMismatch = expectedDiscount != proposedDiscount;
+    final priceMismatch =
+        rules.recurringPriceMinor != null &&
+        rules.recurringPriceMinor != proposed.recurringPriceMinor;
+    final trialMismatch =
+        rules.trialDays != null && rules.trialDays != proposed.trialDays;
+
+    return ContentCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                (discountMismatch || priceMismatch || trialMismatch)
+                    ? Icons.compare_arrows_rounded
+                    : Icons.check_circle_outline,
+                size: 18,
+                color: (discountMismatch || priceMismatch || trialMismatch)
+                    ? palette.warning
+                    : palette.success,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Policy Intent vs. Proposed Stripe Configuration',
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            spacing: AppSpacing.lg,
+            runSpacing: AppSpacing.sm,
+            children: [
+              _ComparePill(
+                label: 'Recurring Price',
+                intent: rules.recurringPriceMinor != null
+                    ? AppFormatters.formatCurrencyMinor(
+                        rules.recurringPriceMinor!,
+                        currency: rules.currency ?? 'USD',
+                      )
+                    : 'Not specified',
+                actual: AppFormatters.formatCurrencyMinor(
+                  proposed.recurringPriceMinor,
+                  currency: proposed.currency,
+                ),
+                mismatch: priceMismatch,
+              ),
+              _ComparePill(
+                label: 'Trial Days',
+                intent: rules.trialDays != null
+                    ? '${rules.trialDays}d'
+                    : 'Not specified',
+                actual: '${proposed.trialDays}d',
+                mismatch: trialMismatch,
+              ),
+              _ComparePill(
+                label: 'First-Month Discount',
+                intent: expectedDiscount > 0 ? '$expectedDiscount%' : 'None',
+                actual: proposedDiscount > 0
+                    ? '$proposedDiscount%'
+                    : 'Disabled',
+                mismatch: discountMismatch,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ComparePill extends StatelessWidget {
+  const _ComparePill({
+    required this.label,
+    required this.intent,
+    required this.actual,
+    required this.mismatch,
+  });
+
+  final String label;
+  final String intent;
+  final String actual;
+  final bool mismatch;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final textTheme = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: mismatch ? palette.warningBg : palette.neutralBg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: mismatch
+              ? palette.warning.withValues(alpha: 0.4)
+              : palette.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: textTheme.bodySmall?.copyWith(
+              color: palette.secondaryText,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Intent: $intent  |  Stripe: $actual',
+            style: textTheme.bodySmall?.copyWith(
+              color: mismatch ? palette.warning : palette.primaryText,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),

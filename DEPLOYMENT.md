@@ -107,16 +107,16 @@ Enter secrets privately in the Render Dashboard (never commit them):
 
 ## 6. Deployed Stripe Webhook Setup
 1. Open **Stripe Dashboard (Sandbox)** → **Developers** → **Webhooks** → **Add destination**.
-2. Endpoint URL: `https://<actual-render-service>.onrender.com/api/v1/webhooks/stripe`
+2. Endpoint URL: `https://<actual-render-service>.onrender.com/api/v1/billing/webhooks/stripe`
 3. Subscribe to:
    - `invoice.finalized`
    - `invoice.paid`
    - `invoice.payment_succeeded`
    - `invoice.payment_failed`
+   - `invoice.updated`
    - `invoice.voided`
    - `invoice.marked_uncollectible`
-   - `customer.subscription.updated`
-   - `customer.subscription.deleted`
+   *(Any other Stripe events sent to this endpoint are safely acknowledged as `ignored` without modifying invoice data.)*
 4. Copy the new `whsec_...` signing secret into `STRIPE_WEBHOOK_SECRET` on Render (do not reuse local Stripe CLI secrets).
 
 ---

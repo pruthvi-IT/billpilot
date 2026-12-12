@@ -191,13 +191,43 @@ class _FinancialReportPageState extends State<FinancialReportPage> {
                           ),
                         ),
                         const SizedBox(height: AppSpacing.lg),
+                        if (report.totalOverbillingMinor > 0 ||
+                            report.totalUnderbillingMinor > 0) ...[
+                          _DiscrepancyHeroBanner(
+                            report: report,
+                            onInspectDiscrepancy: _selectedResult != null
+                                ? () => _showEvidenceDialog(
+                                    context,
+                                    _selectedResult!,
+                                    stripeTestClockId:
+                                        execution?.stripeTestClockId,
+                                    stripeCustomerId:
+                                        execution?.stripeCustomerId,
+                                    stripeSubscriptionId:
+                                        execution?.stripeSubscriptionId,
+                                    stripeEvidence: report.stripeEvidence,
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(height: AppSpacing.lg),
+                        ],
                         FinancialSummaryCards(report: report),
                         const SizedBox(height: AppSpacing.lg),
                         AssertionResultsTable(
                           results: report.results,
                           selectedResultId: _selectedResult?.id,
-                          onInspectEvidence: (item) =>
-                              setState(() => _selectedResult = item),
+                          onInspectEvidence: (item) {
+                            setState(() => _selectedResult = item);
+                            _showEvidenceDialog(
+                              context,
+                              item,
+                              stripeTestClockId: execution?.stripeTestClockId,
+                              stripeCustomerId: execution?.stripeCustomerId,
+                              stripeSubscriptionId:
+                                  execution?.stripeSubscriptionId,
+                              stripeEvidence: report.stripeEvidence,
+                            );
+                          },
                         ),
                         const SizedBox(height: AppSpacing.lg),
                         InvoiceEvidencePanel(
@@ -344,6 +374,117 @@ class _CorrectedDraftConfirmationDialog extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(true),
         ),
       ],
+    );
+  }
+}
+
+void _showEvidenceDialog(
+  BuildContext context,
+  VerificationResultItem item, {
+  String? stripeTestClockId,
+  String? stripeCustomerId,
+  String? stripeSubscriptionId,
+  Map<String, dynamic>? stripeEvidence,
+}) {
+  showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text('Invoice Evidence — ${item.assertionKey}'),
+      content: SizedBox(
+        width: 680,
+        child: SingleChildScrollView(
+          child: InvoiceEvidencePanel(
+            selectedResult: item,
+            stripeTestClockId: stripeTestClockId,
+            stripeCustomerId: stripeCustomerId,
+            stripeSubscriptionId: stripeSubscriptionId,
+            stripeEvidence: stripeEvidence,
+          ),
+        ),
+      ),
+      actions: [
+        AppSecondaryButton(
+          label: 'Close',
+          onPressed: () => Navigator.of(dialogContext).pop(),
+        ),
+      ],
+    ),
+  );
+}
+
+class _DiscrepancyHeroBanner extends StatelessWidget {
+  const _DiscrepancyHeroBanner({
+    required this.report,
+    required this.onInspectDiscrepancy,
+  });
+
+  final ExecutionFinancialReport report;
+  final VoidCallback? onInspectDiscrepancy;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final textTheme = Theme.of(context).textTheme;
+    final hasOver = report.totalOverbillingMinor > 0;
+    final amountFormatted = AppFormatters.formatCurrencyMinor(
+      hasOver ? report.totalOverbillingMinor : report.totalUnderbillingMinor,
+      currency: report.currency,
+    );
+    final accent = hasOver ? palette.error : palette.warning;
+    final bg = hasOver ? palette.errorBg : palette.warningBg;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: AppSpacing.md,
+        runSpacing: AppSpacing.sm,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.warning_amber_rounded, color: accent, size: 24),
+              const SizedBox(width: AppSpacing.md),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      hasOver
+                          ? '+$amountFormatted Sandbox Overbilling Detected'
+                          : '-$amountFormatted Sandbox Underbilling Detected',
+                      style: textTheme.titleMedium?.copyWith(
+                        color: accent,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${report.failedAssertions} of ${report.totalAssertions} deterministic assertions failed against Stripe sandbox invoices.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: palette.primaryText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (onInspectDiscrepancy != null)
+            AppPrimaryButton(
+              label: 'Inspect Failed Invoice',
+              icon: Icons.receipt_long_outlined,
+              onPressed: onInspectDiscrepancy,
+            ),
+        ],
+      ),
     );
   }
 }

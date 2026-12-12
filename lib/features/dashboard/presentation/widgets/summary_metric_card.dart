@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../shared/widgets/layout_widgets.dart';
 
 class SummaryMetricCard extends StatelessWidget {
@@ -25,6 +26,7 @@ class SummaryMetricCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final palette = context.palette;
     return ContentCard(
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
@@ -36,7 +38,7 @@ class SummaryMetricCard extends StatelessWidget {
                 child: Text(
                   label,
                   style: textTheme.bodySmall?.copyWith(
-                    color: AppColors.secondaryText,
+                    color: palette.secondaryText,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -54,17 +56,17 @@ class SummaryMetricCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           Text(
             value,
-            style: textTheme.headlineMedium?.copyWith(
-              color: AppColors.primaryText,
-              fontWeight: FontWeight.w700,
+            style: AppTypography.tabular(
+              (textTheme.headlineMedium ?? const TextStyle()).copyWith(
+                color: palette.primaryText,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
             description,
-            style: textTheme.bodySmall?.copyWith(
-              color: AppColors.secondaryText,
-            ),
+            style: textTheme.bodySmall?.copyWith(color: palette.secondaryText),
           ),
         ],
       ),

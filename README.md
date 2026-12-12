@@ -1,8 +1,48 @@
 # BillPilot
 
-AI-powered subscription billing simulation and financial regression testing platform.
+**Test tomorrow's billing. Protect today's revenue.**
 
-*Test tomorrow's billing. Protect today's revenue.*
+AI-powered subscription billing simulation and financial regression testing platform *(submitted for Make It Count — Stripe × The Product Folks Bengaluru, Usage-Based Billing track; originally submitted as BillingCrash AI)*.
+
+---
+
+## Live Deployment
+
+- **Frontend (Firebase Hosting)**: https://billpilot-ai.web.app
+- **Backend API (Render Free)**: https://billpilot-api-e478.onrender.com
+- **API Health Check**: https://billpilot-api-e478.onrender.com/api/v1/health
+- **GitHub Repository**: https://github.com/pruthvi-IT/billpilot
+
+---
+
+## Overview & Problem Statement
+
+Subscription pricing changes—new free trials, introductory discounts, and renewal rules—are a high-risk source of silent revenue leaks and customer overbilling. Unit tests that mock Stripe miss configuration mismatches, while manual Stripe Test Clock testing is slow and error-prone.
+
+**BillPilot** lets global SaaS, fintech, and release/QA teams (targeting US, UK, and EU software businesses):
+1. Submit an **intended natural-language billing policy** independently from a **proposed Stripe configuration**.
+2. Use **Gemini (`gemini-3.1-flash-lite`)** to extract structured rules, detect ambiguities, and generate lifecycle scenarios.
+3. Simulate the proposed configuration against **Stripe Test Clocks** in an isolated sandbox.
+4. Verify actual Stripe invoices using a **100% deterministic minor-unit Python engine** (AI never decides `PASS` or `FAIL`).
+5. Review evidence-grounded **AI root cause analysis** and prepare a corrected draft in one click.
+
+## Technology Stack & Monetization
+
+- **Frontend**: Flutter Web (`3.41.6`), Material 3, Clean Architecture, `flutter_bloc`/Cubit, `Dio`, `GoRouter`, `GetIt` (Firebase Hosting)
+- **Backend**: Python, FastAPI, Pydantic v2, SQLAlchemy 2.x, Psycopg 3, Alembic (Render Free Web Service)
+- **Database**: Supabase PostgreSQL
+- **AI**: Google GenAI SDK (`gemini-3.1-flash-lite`)
+- **Payments & Simulation**: Stripe Test Clocks, Customers, Products, Prices, Subscriptions, Coupons, Invoices, Billing Meters (`billingcrash_completed_test_suites`), Hosted Invoice Pages, and verified Webhooks
+- **Proposed Monetization**: **$2.00 USD per eligible completed financial test suite** (proposed business model, not validated market demand)
+
+## Hackathon Docs & Security
+
+- [HACKATHON_SUBMISSION.md](HACKATHON_SUBMISSION.md) — Submission summary & verified CloudDesk evidence
+- [DEMO_SCRIPT.md](DEMO_SCRIPT.md) — 30s / 3m / 5m demo script & fallback plan
+- [JUDGE_QA.md](JUDGE_QA.md) — 20 technical & business Q&A answers
+- [DEPLOYMENT.md](DEPLOYMENT.md) — Render, Supabase, Firebase Hosting, & Stripe webhook guide
+- **Security**: All Stripe/Gemini/DB secrets live strictly on the backend; business endpoints require HS256 JWTs with Argon2 password hashing, rate limits, execution caps, strict CORS, and Stripe webhook signature verification.
+- **Known Limitations**: MVP supports USD, monthly billing, quantity 1, tax disabled, free trials, and first-paid-month percentage discounts in an isolated Stripe sandbox; Render Free tier has 30–50s cold starts after idle periods.
 
 ## Project Structure
 
@@ -97,7 +137,7 @@ flutter run -d chrome --web-port=3000 --dart-define=API_BASE_URL=http://localhos
 ### Authentication Workflow & Limitations
 
 - Signs in via `POST /api/v1/auth/login` and fetches profile via `GET /api/v1/auth/me`.
-- For MVP security, the JWT access token is stored **in memory only** (`AuthSessionManager`) and never persisted to `localStorage` or `sessionStorage`. Refreshing the browser tab clears the in-memory token and redirects to `/login`.
+- For MVP security, the JWT access token is stored in tab-scoped `window.sessionStorage` (`AuthSessionManager`) so page refreshes preserve the active session while closing the tab or logging out clears it.
 - Path-based URLs (`usePathUrlStrategy`) are enabled; when deploying to Firebase Hosting, configure `firebase.json` with a SPA rewrite (`"source": "**", "destination": "/index.html"`).
 
 ### Frontend Testing & Build
@@ -108,3 +148,14 @@ flutter analyze
 flutter test
 flutter build web
 ```
+
+---
+
+## Deployed Environments
+
+- **Frontend (Firebase Hosting)**: https://billpilot-ai.web.app
+- **Backend API (Render Free)**: https://billpilot-api-e478.onrender.com
+- **API Health Check**: https://billpilot-api-e478.onrender.com/api/v1/health
+- **GitHub Repository**: https://github.com/pruthvi-IT/billpilot
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for full Render, Supabase, Firebase Hosting, and Stripe Sandbox webhook instructions.

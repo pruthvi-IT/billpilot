@@ -40,6 +40,7 @@ import '../config/app_config.dart';
 import '../network/auth_interceptor.dart';
 import '../network/auth_session_manager.dart';
 import '../network/dio_client.dart';
+import '../theme/theme_cubit.dart';
 import '../utils/external_url_launcher.dart';
 
 final GetIt getIt = GetIt.instance;
@@ -188,6 +189,8 @@ Future<void> configureDependencies({AppConfig? configOverride}) async {
   getIt.registerFactory<BillingCubit>(
     () => BillingCubit(billingRepository: getIt<BillingRepository>()),
   );
+  getIt.registerSingleton<ThemeCubit>(ThemeCubit());
+
   getIt.registerFactory<InvoiceDetailsCubit>(
     () => InvoiceDetailsCubit(billingRepository: getIt<BillingRepository>()),
   );

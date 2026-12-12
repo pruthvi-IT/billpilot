@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../../shared/widgets/layout_widgets.dart';
@@ -25,6 +26,7 @@ class AssertionResultsTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final palette = context.palette;
     final isMobile = ResponsiveBreakpoints.of(context) == ScreenSize.mobile;
 
     return ContentCard(
@@ -67,9 +69,9 @@ class AssertionResultsTable extends StatelessWidget {
                   defaultVerticalAlignment: TableCellVerticalAlignment.middle,
                   children: [
                     TableRow(
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         border: Border(
-                          bottom: BorderSide(color: AppColors.border),
+                          bottom: BorderSide(color: palette.border),
                         ),
                       ),
                       children: [
@@ -86,10 +88,10 @@ class AssertionResultsTable extends StatelessWidget {
                       TableRow(
                         decoration: BoxDecoration(
                           color: item.id == selectedResultId
-                              ? AppColors.infoBg.withValues(alpha: 0.35)
+                              ? palette.infoBg.withValues(alpha: 0.35)
                               : null,
-                          border: const Border(
-                            bottom: BorderSide(color: AppColors.border),
+                          border: Border(
+                            bottom: BorderSide(color: palette.border),
                           ),
                         ),
                         children: [
@@ -105,7 +107,7 @@ class AssertionResultsTable extends StatelessWidget {
                                   item.assertionKey,
                                   style: textTheme.bodySmall?.copyWith(
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.primaryText,
+                                    color: palette.primaryText,
                                   ),
                                 ),
                                 if (item.explanation != null) ...[
@@ -115,7 +117,7 @@ class AssertionResultsTable extends StatelessWidget {
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: textTheme.bodySmall?.copyWith(
-                                      color: AppColors.secondaryText,
+                                      color: palette.secondaryText,
                                       fontSize: 12,
                                     ),
                                   ),
@@ -133,8 +135,9 @@ class AssertionResultsTable extends StatelessWidget {
                                 item.expectedAmountMinor,
                                 item.currency,
                               ),
-                              style: textTheme.bodySmall?.copyWith(
-                                color: AppColors.primaryText,
+                              style: AppTypography.tabular(
+                                (textTheme.bodySmall ?? const TextStyle())
+                                    .copyWith(color: palette.primaryText),
                               ),
                             ),
                           ),
@@ -145,9 +148,12 @@ class AssertionResultsTable extends StatelessWidget {
                             ),
                             child: Text(
                               _fmtAmount(item.actualAmountMinor, item.currency),
-                              style: textTheme.bodySmall?.copyWith(
-                                color: AppColors.primaryText,
-                                fontWeight: FontWeight.w600,
+                              style: AppTypography.tabular(
+                                (textTheme.bodySmall ?? const TextStyle())
+                                    .copyWith(
+                                      color: palette.primaryText,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                               ),
                             ),
                           ),
@@ -161,9 +167,14 @@ class AssertionResultsTable extends StatelessWidget {
                                 item.differenceAmountMinor,
                                 item.currency,
                               ),
-                              style: textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: _diffColor(item.differenceAmountMinor),
+                              style: AppTypography.tabular(
+                                (textTheme.bodySmall ?? const TextStyle())
+                                    .copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: _diffColor(
+                                        item.differenceAmountMinor,
+                                      ),
+                                    ),
                               ),
                             ),
                           ),

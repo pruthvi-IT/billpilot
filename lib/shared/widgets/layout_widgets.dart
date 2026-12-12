@@ -15,11 +15,12 @@ class ContentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: palette.border),
       ),
       padding: padding,
       child: child,
@@ -111,16 +112,17 @@ class SandboxEnvironmentLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
         vertical: AppSpacing.xs,
       ),
       decoration: BoxDecoration(
-        color: darkSurface ? AppColors.sidebarActive : AppColors.infoBg,
+        color: darkSurface ? palette.sidebarActive : palette.infoBg,
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: darkSurface ? Colors.white24 : AppColors.info.withAlpha(60),
+          color: darkSurface ? Colors.white24 : palette.info.withAlpha(60),
         ),
       ),
       child: Row(
@@ -129,13 +131,13 @@ class SandboxEnvironmentLabel extends StatelessWidget {
           Icon(
             Icons.shield_outlined,
             size: 13,
-            color: darkSurface ? Colors.white70 : AppColors.info,
+            color: darkSurface ? Colors.white70 : palette.info,
           ),
           const SizedBox(width: AppSpacing.xs),
           Text(
             label,
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: darkSurface ? Colors.white70 : AppColors.info,
+              color: darkSurface ? Colors.white70 : palette.info,
             ),
           ),
         ],

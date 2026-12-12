@@ -86,12 +86,13 @@ class StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final (bg, fg) = switch (tone) {
-      StatusTone.neutral => (AppColors.neutralBg, AppColors.secondaryText),
-      StatusTone.info => (AppColors.infoBg, AppColors.info),
-      StatusTone.success => (AppColors.successBg, AppColors.success),
-      StatusTone.warning => (AppColors.warningBg, AppColors.warning),
-      StatusTone.error => (AppColors.errorBg, AppColors.error),
+      StatusTone.neutral => (palette.neutralBg, palette.secondaryText),
+      StatusTone.info => (palette.infoBg, palette.info),
+      StatusTone.success => (palette.successBg, palette.success),
+      StatusTone.warning => (palette.warningBg, palette.warning),
+      StatusTone.error => (palette.errorBg, palette.error),
     };
 
     return Container(
@@ -102,6 +103,7 @@ class StatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: fg.withValues(alpha: 0.25)),
       ),
       child: Text(
         label,

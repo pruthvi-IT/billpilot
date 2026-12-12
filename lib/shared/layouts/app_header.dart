@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../core/di/injection.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/theme/theme_cubit.dart';
 import '../../features/auth/domain/entities/auth_user.dart';
 
 class AppHeader extends StatelessWidget {
@@ -22,11 +24,13 @@ class AppHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       height: 64,
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(bottom: BorderSide(color: AppColors.border)),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        border: Border(bottom: BorderSide(color: palette.border)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
       child: Row(
@@ -52,6 +56,20 @@ class AppHeader extends StatelessWidget {
               ],
             ),
           ),
+          IconButton(
+            tooltip: isDark ? 'Switch to light theme' : 'Switch to dark theme',
+            onPressed: () {
+              if (getIt.isRegistered<ThemeCubit>()) {
+                getIt<ThemeCubit>().toggleTheme();
+              }
+            },
+            icon: Icon(
+              isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              size: 20,
+              color: palette.secondaryText,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
           if (user != null) ...[
             Container(
               padding: const EdgeInsets.symmetric(
@@ -59,15 +77,15 @@ class AppHeader extends StatelessWidget {
                 vertical: AppSpacing.xs,
               ),
               decoration: BoxDecoration(
-                color: AppColors.neutralBg,
+                color: palette.neutralBg,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: palette.border),
               ),
               child: Text(
                 user!.workspace,
                 style: Theme.of(
                   context,
-                ).textTheme.labelMedium?.copyWith(color: AppColors.primaryText),
+                ).textTheme.labelMedium?.copyWith(color: palette.primaryText),
               ),
             ),
             const SizedBox(width: AppSpacing.md),

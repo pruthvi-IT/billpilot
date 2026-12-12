@@ -13,6 +13,8 @@ class TestExecutionResponse(BaseModel):
     id: UUID
     test_suite_id: UUID
     status: str
+    current_stage: str | None = None
+    attempt_count: int = 0
     input_snapshot: dict[str, Any]
     stripe_test_clock_id: str | None = None
     stripe_customer_id: str | None = None

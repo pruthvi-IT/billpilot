@@ -14,6 +14,8 @@ class TestExecutionModel extends TestExecution {
     super.startedAt,
     super.completedAt,
     super.errorMessage,
+    super.currentStage,
+    super.attemptCount,
   });
 
   factory TestExecutionModel.fromJson(Map<String, dynamic> json) {
@@ -33,6 +35,8 @@ class TestExecutionModel extends TestExecution {
           ? DateTime.parse(json['completed_at'] as String)
           : null,
       errorMessage: json['error_message'] as String?,
+      currentStage: json['current_stage'] as String?,
+      attemptCount: (json['attempt_count'] as num?)?.toInt() ?? 0,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
     );

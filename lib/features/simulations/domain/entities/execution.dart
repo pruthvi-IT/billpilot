@@ -14,6 +14,8 @@ class TestExecution extends Equatable {
     this.startedAt,
     this.completedAt,
     this.errorMessage,
+    this.currentStage,
+    this.attemptCount = 0,
   });
 
   final String id;
@@ -26,8 +28,12 @@ class TestExecution extends Equatable {
   final DateTime? startedAt;
   final DateTime? completedAt;
   final String? errorMessage;
+  final String? currentStage;
+  final int attemptCount;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  bool get isQueued => status == 'queued' || status == 'pending';
 
   bool get isTerminal =>
       status == 'completed' || status == 'failed' || status == 'cancelled';
@@ -57,7 +63,9 @@ class TestExecution extends Equatable {
   }
 
   Map<String, dynamic>? get stripeEvidence {
-    final ev = inputSnapshot['stripe_evidence'];
+    final ev =
+        inputSnapshot['simulation_evidence'] ??
+        inputSnapshot['stripe_evidence'];
     return ev is Map<String, dynamic> ? ev : null;
   }
 
@@ -66,6 +74,8 @@ class TestExecution extends Equatable {
     id,
     testSuiteId,
     status,
+    currentStage,
+    attemptCount,
     inputSnapshot,
     stripeTestClockId,
     stripeCustomerId,

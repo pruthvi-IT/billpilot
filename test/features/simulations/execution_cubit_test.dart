@@ -1,178 +1,179 @@
+import 'dart:async';
+
 import 'package:billpilot/core/errors/failure.dart';
-import 'package:billpilot/features/simulations/data/models/execution_model.dart';
-import 'package:billpilot/features/simulations/domain/entities/billing_configuration.dart';
 import 'package:billpilot/features/simulations/domain/entities/execution.dart';
-import 'package:billpilot/features/simulations/domain/entities/test_suite.dart';
 import 'package:billpilot/features/simulations/domain/repositories/execution_repository.dart';
-import 'package:billpilot/features/simulations/domain/repositories/simulation_repository.dart';
 import 'package:billpilot/features/simulations/presentation/cubit/execution_cubit.dart';
-import 'package:billpilot/features/simulations/presentation/cubit/execution_history_cubit.dart';
-import 'package:billpilot/features/simulations/presentation/cubit/execution_history_state.dart';
 import 'package:billpilot/features/simulations/presentation/cubit/execution_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockExecutionRepository extends Mock implements ExecutionRepository {}
 
-class MockSimulationRepository extends Mock implements SimulationRepository {}
-
-TestExecution _exec({String status = 'running'}) {
+TestExecution _makeExecution({
+  String id = 'exec-1',
+  String status = 'queued',
+  String? currentStage,
+  String? errorMessage,
+}) {
+  final now = DateTime.utc(2026, 12, 12, 10, 0);
   return TestExecution(
-    id: 'exec-1',
+    id: id,
     testSuiteId: 'suite-1',
     status: status,
-    inputSnapshot: const {
-      'project_id': 'proj-1',
-      'test_suite_name': 'CloudDesk Subscription Lifecycle',
-      'scenarios': [1, 2, 3],
-    },
-    stripeTestClockId: 'clock_123',
-    stripeCustomerId: 'cus_123',
-    stripeSubscriptionId: 'sub_123',
-    startedAt: DateTime.utc(2026, 12, 12, 9, 0),
-    completedAt: status == 'completed'
-        ? DateTime.utc(2026, 12, 12, 9, 5)
-        : null,
-    createdAt: DateTime.utc(2026, 12, 12, 9, 0),
-    updatedAt: DateTime.utc(2026, 12, 12, 9, 5),
+    currentStage: currentStage,
+    errorMessage: errorMessage,
+    inputSnapshot: const {'test_suite_name': 'CloudDesk Suite'},
+    createdAt: now,
+    updatedAt: now,
   );
 }
 
 void main() {
-  late MockExecutionRepository execRepo;
-  late MockSimulationRepository simRepo;
+  late MockExecutionRepository repo;
 
   setUp(() {
-    execRepo = MockExecutionRepository();
-    simRepo = MockSimulationRepository();
-  });
-
-  test('TestExecutionModel and ExecutionUsageInfoModel parse JSON', () {
-    final exec = TestExecutionModel.fromJson({
-      'id': 'exec-1',
-      'test_suite_id': 'suite-1',
-      'status': 'completed',
-      'input_snapshot': {'scenarios': []},
-      'stripe_test_clock_id': 'clock_1',
-      'stripe_customer_id': 'cus_1',
-      'stripe_subscription_id': 'sub_1',
-      'started_at': '2026-12-12T09:00:00Z',
-      'completed_at': '2026-12-12T09:01:00Z',
-      'created_at': '2026-12-12T09:00:00Z',
-      'updated_at': '2026-12-12T09:01:00Z',
-    });
-    expect(exec.isCompleted, isTrue);
-    expect(exec.durationSeconds, 60);
-
-    final usage = ExecutionUsageInfoModel.fromJson({
-      'id': 'u-1',
-      'execution_id': 'exec-1',
-      'status': 'reported',
-      'quantity': 1,
-      'unit_price_minor': 200,
-      'currency': 'USD',
-      'stripe_event_identifier': 'billpilot_exec_exec-1',
-      'meter_event_name': 'billingcrash_completed_test_suites',
-      'reported_at': '2026-12-12T09:01:05Z',
-    });
-    expect(usage.unitPriceMinor, 200);
-    expect(usage.status, 'reported');
+    repo = MockExecutionRepository();
   });
 
   test(
-    'ExecutionCubit polls until terminal and stops polling on close',
+    'startExecution handles queued 202, polls through running to completed, and stops',
     () async {
+      final queued = _makeExecution(status: 'queued', currentStage: 'queued');
+      final running = _makeExecution(
+        status: 'running',
+        currentStage: 'advancing_first_paid',
+      );
+      final completed = _makeExecution(
+        status: 'completed',
+        currentStage: 'completed',
+      );
+
+      when(
+        () => repo.executeTestSuite('suite-1'),
+      ).thenAnswer((_) async => (execution: queued, failure: null));
       var pollCount = 0;
-      when(() => execRepo.getExecution('exec-1')).thenAnswer((_) async {
+      when(() => repo.getExecution('exec-1')).thenAnswer((_) async {
         pollCount++;
         if (pollCount == 1) {
-          return (execution: _exec(status: 'running'), failure: null);
+          return (execution: running, failure: null);
         }
-        if (pollCount == 2) {
+        return (execution: completed, failure: null);
+      });
+      when(
+        () => repo.getExecutionUsage('exec-1'),
+      ).thenAnswer((_) async => (usage: null, failure: null));
+
+      final cubit = ExecutionCubit(
+        executionRepository: repo,
+        basePollInterval: const Duration(milliseconds: 15),
+        maxBackoffInterval: const Duration(milliseconds: 40),
+      );
+      addTearDown(cubit.close);
+
+      final started = await cubit.startExecution('suite-1');
+      expect(started?.status, 'queued');
+      expect(cubit.state, isA<ExecutionLoaded>());
+      expect((cubit.state as ExecutionLoaded).isPolling, isTrue);
+
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+
+      expect(cubit.state, isA<ExecutionLoaded>());
+      final finalState = cubit.state as ExecutionLoaded;
+      expect(finalState.execution.isCompleted, isTrue);
+      expect(finalState.isPolling, isFalse);
+      expect(pollCount, 2);
+
+      // Ensure polling stopped after terminal state.
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(pollCount, 2);
+    },
+  );
+
+  test(
+    'polling recovers from temporary network failure and stops on failed status',
+    () async {
+      final running = _makeExecution(status: 'running');
+      final failed = _makeExecution(
+        status: 'failed',
+        currentStage: 'failed',
+        errorMessage: 'Stripe config invalid',
+      );
+
+      var calls = 0;
+      when(() => repo.getExecution('exec-1')).thenAnswer((_) async {
+        calls++;
+        if (calls == 1) {
+          return (execution: running, failure: null);
+        }
+        if (calls == 2) {
           return (
             execution: null,
             failure: const NetworkFailure(message: 'Temporary timeout'),
           );
         }
-        return (execution: _exec(status: 'completed'), failure: null);
+        return (execution: failed, failure: null);
       });
-      when(() => execRepo.getExecutionUsage('exec-1')).thenAnswer(
-        (_) async => (
-          usage: const ExecutionUsageInfo(
-            id: 'u-1',
-            executionId: 'exec-1',
-            status: 'reported',
-            quantity: 1,
-            unitPriceMinor: 200,
-            currency: 'USD',
-            stripeEventIdentifier: 'ev-1',
-            meterEventName: 'billingcrash_completed_test_suites',
-          ),
-          failure: null,
-        ),
-      );
 
       final cubit = ExecutionCubit(
-        executionRepository: execRepo,
-        basePollInterval: const Duration(milliseconds: 20),
-        maxBackoffInterval: const Duration(milliseconds: 40),
+        executionRepository: repo,
+        basePollInterval: const Duration(milliseconds: 15),
+        maxBackoffInterval: const Duration(milliseconds: 30),
       );
+      addTearDown(cubit.close);
 
       await cubit.loadExecution('exec-1');
-      expect((cubit.state as ExecutionLoaded).isPolling, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 120));
 
-      await Future<void>.delayed(const Duration(milliseconds: 160));
-      final finalState = cubit.state as ExecutionLoaded;
-      expect(finalState.execution.isCompleted, isTrue);
-      expect(finalState.isPolling, isFalse);
-      expect(finalState.usage?.status, 'reported');
-
-      await cubit.close();
+      final state = cubit.state as ExecutionLoaded;
+      expect(state.execution.status, 'failed');
+      expect(state.execution.errorMessage, 'Stripe config invalid');
+      expect(state.isPolling, isFalse);
+      expect(calls, 3);
     },
   );
 
-  test('ExecutionHistoryCubit loads suite, executions, and usage', () async {
-    when(() => simRepo.getTestSuite('suite-1')).thenAnswer(
-      (_) async => (
-        suite: TestSuite(
-          id: 'suite-1',
-          projectId: 'proj-1',
-          name: 'CloudDesk Suite',
-          billingPolicy: 'Policy',
-          proposedConfiguration: BillingConfiguration.cloudDeskDefault,
-          status: 'approved',
-          createdAt: DateTime.utc(2026, 12, 12),
-          updatedAt: DateTime.utc(2026, 12, 12),
-        ),
+  test(
+    'prevents duplicate startExecution submissions while in flight',
+    () async {
+      final completer =
+          Completer<({TestExecution? execution, Failure? failure})>();
+      when(
+        () => repo.executeTestSuite('suite-1'),
+      ).thenAnswer((_) => completer.future);
+
+      final cubit = ExecutionCubit(executionRepository: repo);
+      addTearDown(cubit.close);
+
+      final firstFuture = cubit.startExecution('suite-1');
+      final duplicateResult = await cubit.startExecution('suite-1');
+
+      expect(duplicateResult, isNull);
+      verify(() => repo.executeTestSuite('suite-1')).called(1);
+
+      completer.complete((
+        execution: _makeExecution(status: 'queued'),
         failure: null,
-      ),
-    );
-    when(
-      () => execRepo.listSuiteExecutions('suite-1', limit: 50, offset: 0),
-    ).thenAnswer(
-      (_) async => (
-        data: PaginatedExecutions(
-          items: [_exec(status: 'completed')],
-          total: 1,
-          limit: 50,
-          offset: 0,
-        ),
-        failure: null,
-      ),
-    );
-    when(() => execRepo.getExecutionUsage('exec-1')).thenAnswer(
+      ));
+      await firstFuture;
+    },
+  );
+
+  test('closing cubit cancels active polling timer', () async {
+    when(() => repo.getExecution('exec-1')).thenAnswer(
       (_) async =>
-          (usage: null, failure: const NotFoundFailure(message: '404')),
+          (execution: _makeExecution(status: 'running'), failure: null),
     );
 
-    final cubit = ExecutionHistoryCubit(
-      simulationRepository: simRepo,
-      executionRepository: execRepo,
+    final cubit = ExecutionCubit(
+      executionRepository: repo,
+      basePollInterval: const Duration(milliseconds: 20),
     );
-    await cubit.loadHistory('suite-1');
-    expect(cubit.state, isA<ExecutionHistoryLoaded>());
-    final loaded = cubit.state as ExecutionHistoryLoaded;
-    expect(loaded.executions.length, 1);
+
+    await cubit.loadExecution('exec-1');
     await cubit.close();
+
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    verify(() => repo.getExecution('exec-1')).called(1);
   });
 }

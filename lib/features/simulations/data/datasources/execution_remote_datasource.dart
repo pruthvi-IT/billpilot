@@ -26,7 +26,6 @@ class ExecutionRemoteDataSourceImpl implements ExecutionRemoteDataSource {
   Future<TestExecutionModel> executeTestSuite(String suiteId) async {
     final response = await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.executeTestSuite(suiteId),
-      options: Options(receiveTimeout: const Duration(seconds: 120)),
     );
     return TestExecutionModel.fromJson(response.data!);
   }

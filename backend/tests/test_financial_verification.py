@@ -236,17 +236,20 @@ def test_clouddesk_execution_verification_and_report_api(fake_db: FakeSession) -
         collected_at=datetime.now(UTC),
     )
 
+    exec_resp = client.post(f"/api/v1/test-suites/{approved_suite_id}/executions")
+    assert exec_resp.status_code == 202
+    exec_id = exec_resp.json()["id"]
+
+    from app.services import execution_worker_service
+
     with (
-        patch("app.services.execution_service.StripeSandboxClient"),
+        patch("app.services.execution_worker_service.StripeSandboxClient"),
         patch(
             "app.services.stripe_simulation_service.run_simulation",
             return_value=evidence,
         ),
     ):
-        exec_resp = client.post(f"/api/v1/test-suites/{approved_suite_id}/executions")
-
-    assert exec_resp.status_code == 201
-    exec_id = exec_resp.json()["id"]
+        execution_worker_service.process_execution_by_id(fake_db, UUID(exec_id))
 
     report_resp = client.get(f"/api/v1/executions/{exec_id}/report")
     assert report_resp.status_code == 200

@@ -80,9 +80,9 @@ class ExecutionTimeline extends StatelessWidget {
 
     return [
       (
-        label: '1. Execution initialized & input snapshot persisted',
+        label: '1. Execution initialized & queued for durable processing',
         done: true,
-        active: execution.status == 'pending',
+        active: execution.isQueued,
         failed: false,
       ),
       (

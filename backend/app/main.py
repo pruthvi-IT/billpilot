@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -9,15 +11,33 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
-from app.db.session import get_db
+from app.db.session import get_db, get_session_factory
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.request_limits import RequestSizeLimitMiddleware
+from app.services.execution_worker_service import ExecutionWorker
 
 configure_logging()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    worker: ExecutionWorker | None = None
+    session_factory = get_session_factory()
+    if settings.execution_worker_enabled and session_factory is not None:
+        worker = ExecutionWorker(session_factory)
+        worker.start()
+    app.state.execution_worker = worker
+    try:
+        yield
+    finally:
+        if worker is not None:
+            await worker.stop()
+
 
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
+    lifespan=lifespan,
 )
 
 app.add_middleware(RequestSizeLimitMiddleware)
@@ -27,7 +47,13 @@ app.add_middleware(
     allow_origins=settings.cors_allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Stripe-Signature"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "X-Request-ID",
+        "Stripe-Signature",
+        "Idempotency-Key",
+    ],
 )
 
 register_exception_handlers(app)

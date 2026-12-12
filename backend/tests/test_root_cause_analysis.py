@@ -100,16 +100,22 @@ def _execute_clouddesk(
         collected_at=datetime.now(UTC),
     )
 
+    resp = client.post(f"/api/v1/test-suites/{suite_id}/executions")
+    assert resp.status_code == 202
+    exec_id = resp.json()["id"]
+
+    from uuid import UUID
+    from app.services import execution_worker_service
+
     with (
-        patch("app.services.execution_service.StripeSandboxClient"),
+        patch("app.services.execution_worker_service.StripeSandboxClient"),
         patch(
             "app.services.stripe_simulation_service.run_simulation",
             return_value=evidence,
         ),
     ):
-        resp = client.post(f"/api/v1/test-suites/{suite_id}/executions")
-    assert resp.status_code == 201
-    return suite_id, resp.json()["id"]
+        execution_worker_service.process_execution_by_id(fake_db, UUID(exec_id))
+    return suite_id, exec_id
 
 
 def _valid_gemini_output(failed_result_id: str) -> GeminiRootCauseAnalysisOutput:

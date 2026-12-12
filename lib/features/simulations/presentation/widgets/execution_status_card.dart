@@ -89,6 +89,13 @@ class ExecutionStatusCard extends StatelessWidget {
                     ? '${execution.scenarioCount}'
                     : '—',
               ),
+              if (execution.currentStage != null)
+                _FieldItem(label: 'Stage', value: execution.currentStage!),
+              if (execution.currentStage != null)
+                _FieldItem(
+                  label: 'Stage',
+                  value: execution.currentStage!,
+                ),
               if (lastUpdatedAt != null)
                 _FieldItem(
                   label: 'Latest Status Update',
@@ -166,7 +173,7 @@ class ExecutionStatusCard extends StatelessWidget {
 
   ExecutionStatus _parseExecutionStatus(String raw) {
     return switch (raw) {
-      'pending' => ExecutionStatus.pending,
+      'pending' || 'queued' => ExecutionStatus.pending,
       'running' => ExecutionStatus.running,
       'completed' => ExecutionStatus.completed,
       'failed' => ExecutionStatus.failed,

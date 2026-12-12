@@ -1,59 +1,49 @@
 from datetime import UTC, datetime
-import threading
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.integrations.stripe_client import (
-    StripeAuthError,
-    StripeConfigError,
-    StripeIntegrationError,
-    StripeRequestError,
-    StripeSandboxClient,
-    StripeSimulationTimeoutError,
-    StripeTransientError,
-)
+from app.core.config import settings
+from app.models.execution_job import ExecutionJob
 from app.models.test_execution import TestExecution
 from app.schemas.billing_configuration import BillingConfiguration
 from app.schemas.test_scenario import REQUIRED_SCENARIO_TYPES
-from app.services import (
-    financial_verification_service,
-    scenario_service,
-    stripe_simulation_service,
-    usage_billing_service,
-)
+from app.services import scenario_service
 from app.services.test_suite_service import get_test_suite
 
-_exec_locks_guard = threading.Lock()
-_execution_locks: dict[UUID, threading.Lock] = {}
+ACTIVE_EXECUTION_STATUSES = ("pending", "queued", "running")
+
+ALLOWED_EXECUTION_TRANSITIONS: dict[str, frozenset[str]] = {
+    "pending": frozenset({"queued", "running", "failed", "cancelled"}),
+    "queued": frozenset({"running", "failed", "cancelled"}),
+    "running": frozenset({"queued", "completed", "failed", "cancelled"}),
+    "completed": frozenset(),
+    "failed": frozenset(),
+    "cancelled": frozenset(),
+}
 
 
-def _get_execution_lock(suite_id: UUID) -> threading.Lock:
-    with _exec_locks_guard:
-        if suite_id not in _execution_locks:
-            _execution_locks[suite_id] = threading.Lock()
-        return _execution_locks[suite_id]
-
-
-def execute_test_suite(db: Session, suite_id: UUID) -> TestExecution:
-    """Validate an approved suite, create an execution record, and run Stripe simulation."""
-    lock = _get_execution_lock(suite_id)
-    if not lock.acquire(blocking=False):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A test execution is already in progress for this test suite.",
+def validate_execution_transition(current_status: str, target_status: str) -> None:
+    """Enforce valid execution lifecycle transitions."""
+    if current_status == target_status:
+        return
+    allowed = ALLOWED_EXECUTION_TRANSITIONS.get(current_status, frozenset())
+    if target_status not in allowed:
+        raise ValueError(
+            f"Invalid execution status transition: {current_status} -> {target_status}."
         )
 
-    try:
-        return _execute_test_suite_locked(db, suite_id)
-    finally:
-        lock.release()
 
-
-def _execute_test_suite_locked(db: Session, suite_id: UUID) -> TestExecution:
+def execute_test_suite(
+    db: Session,
+    suite_id: UUID,
+    *,
+    idempotency_key: str | None = None,
+) -> TestExecution:
+    """Validate an approved suite, persist a queued execution + durable job, and return immediately."""
     suite = get_test_suite(db, suite_id)
 
     if suite.status != "approved":
@@ -74,8 +64,38 @@ def _execute_test_suite_locked(db: Session, suite_id: UUID) -> TestExecution:
             detail="All required lifecycle scenarios must exist before execution.",
         )
 
+    clean_idem_key = (
+        idempotency_key.strip()[:255]
+        if idempotency_key and idempotency_key.strip()
+        else None
+    )
+
+    if clean_idem_key is not None:
+        existing_idem = db.scalar(
+            select(TestExecution).where(
+                TestExecution.test_suite_id == suite_id,
+                TestExecution.idempotency_key == clean_idem_key,
+            )
+        )
+        if existing_idem is not None:
+            return existing_idem
+
+    active_execution = db.scalar(
+        select(TestExecution).where(
+            TestExecution.test_suite_id == suite_id,
+            TestExecution.status.in_(ACTIVE_EXECUTION_STATUSES),
+        )
+    )
+    if active_execution is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A test execution is already in progress for this test suite.",
+        )
+
     proposed_config = BillingConfiguration.model_validate(suite.proposed_configuration)
     input_snapshot = {
+        "project_id": str(suite.project_id),
+        "test_suite_name": suite.name,
         "extracted_rules": suite.extracted_rules,
         "proposed_configuration": proposed_config.model_dump(),
         "scenarios": [
@@ -91,15 +111,45 @@ def _execute_test_suite_locked(db: Session, suite_id: UUID) -> TestExecution:
         ],
     }
 
+    execution_id = uuid4()
+    now = datetime.now(UTC)
     execution = TestExecution(
+        id=execution_id,
         test_suite_id=suite.id,
-        status="pending",
+        status="queued",
+        current_stage="queued",
+        attempt_count=0,
+        idempotency_key=clean_idem_key,
         input_snapshot=input_snapshot,
     )
+    job = ExecutionJob(
+        execution_id=execution_id,
+        status="queued",
+        attempt_count=0,
+        max_attempts=settings.execution_job_max_attempts,
+        available_at=now,
+    )
     db.add(execution)
+    db.add(job)
+
     try:
         db.commit()
         db.refresh(execution)
+    except IntegrityError as exc:
+        db.rollback()
+        if clean_idem_key is not None:
+            existing_after_race = db.scalar(
+                select(TestExecution).where(
+                    TestExecution.test_suite_id == suite_id,
+                    TestExecution.idempotency_key == clean_idem_key,
+                )
+            )
+            if existing_after_race is not None:
+                return existing_after_race
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A test execution is already in progress for this test suite.",
+        ) from exc
     except SQLAlchemyError as exc:
         db.rollback()
         raise HTTPException(
@@ -107,74 +157,6 @@ def _execute_test_suite_locked(db: Session, suite_id: UUID) -> TestExecution:
             detail="Failed to create test execution.",
         ) from exc
 
-    execution.status = "running"
-    execution.started_at = datetime.now(UTC)
-    try:
-        db.commit()
-        db.refresh(execution)
-    except SQLAlchemyError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to start test execution.",
-        ) from exc
-
-    try:
-        client = StripeSandboxClient()
-        evidence = stripe_simulation_service.run_simulation(
-            client,
-            execution_id=execution.id,
-            suite_name=suite.name,
-            proposed_config=proposed_config,
-        )
-    except StripeIntegrationError as exc:
-        execution.status = "failed"
-        execution.error_message = str(exc)
-        try:
-            db.commit()
-        except SQLAlchemyError:
-            db.rollback()
-
-        if isinstance(exc, (StripeConfigError, StripeAuthError, StripeTransientError, StripeSimulationTimeoutError)):
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=str(exc),
-            ) from exc
-        if isinstance(exc, StripeRequestError):
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=str(exc),
-            ) from exc
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Stripe simulation failed.",
-        ) from exc
-
-    updated_snapshot = dict(execution.input_snapshot)
-    updated_snapshot["simulation_evidence"] = evidence.model_dump(mode="json")
-
-    execution.stripe_test_clock_id = evidence.test_clock_id
-    execution.stripe_customer_id = evidence.customer_id
-    execution.stripe_subscription_id = evidence.subscription_id
-    execution.input_snapshot = updated_snapshot
-
-    try:
-        db.commit()
-        db.refresh(execution)
-    except SQLAlchemyError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to persist simulation evidence.",
-        ) from exc
-
-    financial_verification_service.verify_execution(db, execution.id)
-    try:
-        usage_billing_service.record_and_report_usage_for_execution(db, execution.id)
-    except Exception:
-        # Billing reporting errors must never invalidate a completed execution.
-        pass
-    db.refresh(execution)
     return execution
 
 

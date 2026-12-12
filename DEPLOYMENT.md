@@ -131,7 +131,8 @@ Expected ready: `{"status":"ready","database":"connected"}`
 
 ---
 
-## 8. Free-Tier Limitations & Troubleshooting
-- **Render Free Cold Starts**: Services sleep after 15 minutes of inactivity and may take 30–50 seconds on the first request. Flutter `AppConfig` uses 45s connect / 60s receive timeouts.
-- **No Auto-Retry on Mutations**: Simulation execution and payment calls are never auto-retried on timeout to prevent duplicate $2 usage events or charges.
+## 8. Durable Worker & Free-Tier Limitations
+- **Render Free Cold Starts & Suspension**: Services sleep after 15 minutes of inactivity and may take 30–50 seconds on the first request. Because the background `ExecutionWorker` runs inside the FastAPI web service lifespan (`EXECUTION_WORKER_ENABLED=true`, polling every `2.0s`), Render free-tier suspension pauses in-memory polling; any interrupted job has a `120s` lease (`EXECUTION_JOB_LEASE_SECONDS=120`, heartbeat every `20.0s`) and is automatically reclaimed and resumed from its persisted Stripe checkpoint once the service wakes up.
+- **Retry & Polling Defaults**: Jobs retry transient Stripe/network errors up to `EXECUTION_JOB_MAX_ATTEMPTS=3` with exponential backoff (`EXECUTION_JOB_RETRY_BASE_SECONDS=5.0`). Flutter polls `GET /api/v1/executions/{id}` every `3s` (backing off up to `15s` on transient errors).
+- **No Auto-Retry on Mutations**: Payment calls are never auto-retried on timeout; execution creation supports `Idempotency-Key` and PostgreSQL partial unique indexes to prevent duplicate active runs or $2 usage charges.
 - **Rollback**: Redeploy a previous Render commit from the Render Dashboard, or run `firebase hosting:rollback` for the frontend.

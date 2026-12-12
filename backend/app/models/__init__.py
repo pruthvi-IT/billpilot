@@ -1,5 +1,6 @@
 from app.models.billing_analysis import BillingAnalysis
 from app.models.billing_invoice import BillingInvoice
+from app.models.execution_job import ExecutionJob
 from app.models.project import Project
 from app.models.test_execution import TestExecution
 from app.models.test_result import TestResult
@@ -13,6 +14,7 @@ __all__ = [
     "TestSuite",
     "TestScenario",
     "TestExecution",
+    "ExecutionJob",
     "TestResult",
     "UsageEvent",
     "BillingAnalysis",

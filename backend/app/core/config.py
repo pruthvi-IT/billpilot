@@ -24,6 +24,13 @@ class Settings(BaseSettings):
     stripe_poll_interval_seconds: float = 2.0
     stripe_max_retries: int = 3
 
+    execution_worker_enabled: bool = True
+    execution_worker_poll_interval_seconds: float = 2.0
+    execution_job_lease_seconds: int = 120
+    execution_job_heartbeat_seconds: float = 20.0
+    execution_job_max_attempts: int = 3
+    execution_job_retry_base_seconds: float = 5.0
+
     stripe_billing_meter_event_name: str = "billingcrash_completed_test_suites"
     stripe_billing_meter_id: str | None = None
     stripe_billing_price_id: str | None = None

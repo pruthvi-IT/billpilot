@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
@@ -30,15 +30,20 @@ router = APIRouter(
 @router.post(
     "/test-suites/{suite_id}/executions",
     response_model=TestExecutionResponse,
-    status_code=status.HTTP_201_CREATED,
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(execution_quota_guard)],
 )
 def execute_test_suite(
     suite_id: UUID,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
 ) -> TestExecutionResponse:
-    """Execute an approved test suite against Stripe sandbox Test Clocks."""
-    execution = execution_service.execute_test_suite(db, suite_id)
+    """Enqueue an approved test suite execution for durable background processing."""
+    execution = execution_service.execute_test_suite(
+        db,
+        suite_id,
+        idempotency_key=idempotency_key,
+    )
     return TestExecutionResponse.model_validate(execution)
 
 

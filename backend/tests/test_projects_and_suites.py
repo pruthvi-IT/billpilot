@@ -13,6 +13,7 @@ from app.main import app
 from app.schemas.auth import UserProfileResponse
 from app.models.billing_analysis import BillingAnalysis
 from app.models.billing_invoice import BillingInvoice
+from app.models.execution_job import ExecutionJob
 from app.models.project import Project
 from app.models.test_execution import TestExecution
 from app.models.test_result import TestResult
@@ -38,6 +39,7 @@ class FakeSession:
         self.test_suites: dict[UUID, TestSuite] = {}
         self.test_scenarios: dict[UUID, TestScenario] = {}
         self.test_executions: dict[UUID, TestExecution] = {}
+        self.execution_jobs: dict[UUID, ExecutionJob] = {}
         self.test_results: dict[UUID, TestResult] = {}
         self.billing_analyses: dict[UUID, BillingAnalysis] = {}
         self.usage_events: dict[UUID, UsageEvent] = {}
@@ -84,7 +86,17 @@ class FakeSession:
             elif isinstance(obj, TestScenario):
                 self.test_scenarios[obj.id] = obj
             elif isinstance(obj, TestExecution):
+                if getattr(obj, "attempt_count", None) is None:
+                    obj.attempt_count = 0
                 self.test_executions[obj.id] = obj
+            elif isinstance(obj, ExecutionJob):
+                if getattr(obj, "attempt_count", None) is None:
+                    obj.attempt_count = 0
+                if getattr(obj, "max_attempts", None) is None:
+                    obj.max_attempts = 3
+                if getattr(obj, "available_at", None) is None:
+                    obj.available_at = now
+                self.execution_jobs[obj.id] = obj
             elif isinstance(obj, TestResult):
                 self.test_results[obj.id] = obj
             elif isinstance(obj, BillingAnalysis):
@@ -117,6 +129,8 @@ class FakeSession:
             return self.test_suites.get(key)
         if model is TestExecution:
             return self.test_executions.get(key)
+        if model is ExecutionJob:
+            return self.execution_jobs.get(key)
         if model is BillingAnalysis:
             return self.billing_analyses.get(key)
         return None
@@ -174,6 +188,44 @@ class FakeSession:
                 val = criterion.right.value
                 items = [a for a in items if getattr(a, col_name) == val]
             return items[0] if items else None
+        if "FROM execution_jobs" in sql:
+            items = list(self.execution_jobs.values())
+            now = datetime.now(UTC)
+            criteria = getattr(statement, "_where_criteria", ())
+            if "lease_expires_at" in sql:
+                claimable = [
+                    j
+                    for j in items
+                    if (j.status == "queued" and j.available_at <= now)
+                    or (
+                        j.status == "running"
+                        and j.lease_expires_at is not None
+                        and j.lease_expires_at < now
+                    )
+                ]
+                claimable.sort(key=lambda j: j.available_at)
+                return claimable[0] if claimable else None
+            for criterion in criteria:
+                col_name = getattr(criterion.left, "name", "")
+                val = getattr(criterion.right, "value", None)
+                if col_name and val is not None:
+                    items = [j for j in items if getattr(j, col_name) == val]
+            return items[0] if items else None
+        if (
+            "FROM test_executions" in sql
+            and "count(" not in sql.lower()
+            and "LIMIT" not in sql
+        ):
+            items = list(self.test_executions.values())
+            for criterion in getattr(statement, "_where_criteria", ()):
+                col_name = getattr(criterion.left, "name", "")
+                if col_name == "status" and " IN " in str(criterion):
+                    statuses = getattr(criterion.right, "value", ())
+                    items = [ex for ex in items if ex.status in statuses]
+                elif col_name:
+                    val = getattr(criterion.right, "value", None)
+                    items = [ex for ex in items if getattr(ex, col_name) == val]
+            return items[0] if items else None
         if "FROM test_executions" in sql:
             for criterion in getattr(statement, "_where_criteria", ()):
                 suite_id = criterion.right.value
@@ -183,6 +235,44 @@ class FakeSession:
                     if ex.test_suite_id == suite_id
                 )
             return len(self.test_executions)
+        if "FROM execution_jobs" in sql:
+            items = list(self.execution_jobs.values())
+            now = datetime.now(UTC)
+            criteria = getattr(statement, "_where_criteria", ())
+            if "lease_expires_at" in sql:
+                claimable = [
+                    j
+                    for j in items
+                    if (j.status == "queued" and j.available_at <= now)
+                    or (
+                        j.status == "running"
+                        and j.lease_expires_at is not None
+                        and j.lease_expires_at < now
+                    )
+                ]
+                claimable.sort(key=lambda j: j.available_at)
+                return claimable[0] if claimable else None
+            for criterion in criteria:
+                col_name = getattr(criterion.left, "name", "")
+                val = getattr(criterion.right, "value", None)
+                if col_name and val is not None:
+                    items = [j for j in items if getattr(j, col_name) == val]
+            return items[0] if items else None
+        if (
+            "FROM test_executions" in sql
+            and "count(" not in sql.lower()
+            and "LIMIT" not in sql
+        ):
+            items = list(self.test_executions.values())
+            for criterion in getattr(statement, "_where_criteria", ()):
+                col_name = getattr(criterion.left, "name", "")
+                if col_name == "status" and " IN " in str(criterion):
+                    statuses = getattr(criterion.right, "value", ())
+                    items = [ex for ex in items if ex.status in statuses]
+                elif col_name:
+                    val = getattr(criterion.right, "value", None)
+                    items = [ex for ex in items if getattr(ex, col_name) == val]
+            return items[0] if items else None
         if "FROM test_executions" in sql:
             items = list(self.test_executions.values())
             for criterion in getattr(statement, "_where_criteria", ()):
@@ -246,6 +336,44 @@ class FakeSession:
             items.sort(key=lambda item: item.execution_order)
             return FakeScalarResult(items[offset : offset + limit])
 
+        if "FROM execution_jobs" in sql:
+            items = list(self.execution_jobs.values())
+            now = datetime.now(UTC)
+            criteria = getattr(statement, "_where_criteria", ())
+            if "lease_expires_at" in sql:
+                claimable = [
+                    j
+                    for j in items
+                    if (j.status == "queued" and j.available_at <= now)
+                    or (
+                        j.status == "running"
+                        and j.lease_expires_at is not None
+                        and j.lease_expires_at < now
+                    )
+                ]
+                claimable.sort(key=lambda j: j.available_at)
+                return claimable[0] if claimable else None
+            for criterion in criteria:
+                col_name = getattr(criterion.left, "name", "")
+                val = getattr(criterion.right, "value", None)
+                if col_name and val is not None:
+                    items = [j for j in items if getattr(j, col_name) == val]
+            return items[0] if items else None
+        if (
+            "FROM test_executions" in sql
+            and "count(" not in sql.lower()
+            and "LIMIT" not in sql
+        ):
+            items = list(self.test_executions.values())
+            for criterion in getattr(statement, "_where_criteria", ()):
+                col_name = getattr(criterion.left, "name", "")
+                if col_name == "status" and " IN " in str(criterion):
+                    statuses = getattr(criterion.right, "value", ())
+                    items = [ex for ex in items if ex.status in statuses]
+                elif col_name:
+                    val = getattr(criterion.right, "value", None)
+                    items = [ex for ex in items if getattr(ex, col_name) == val]
+            return items[0] if items else None
         if "FROM test_executions" in sql:
             items = list(self.test_executions.values())
             for criterion in getattr(statement, "_where_criteria", ()):

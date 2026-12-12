@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 import time
 from typing import Any
@@ -5,6 +6,7 @@ from uuid import UUID
 
 from app.core.config import settings
 from app.integrations.stripe_client import (
+    StripeRequestError,
     StripeSandboxClient,
     StripeSimulationTimeoutError,
 )
@@ -26,6 +28,7 @@ def _wait_for_test_clock_ready(
     *,
     timeout_seconds: float | None = None,
     poll_interval_seconds: float | None = None,
+    heartbeat: Callable[[], None] | None = None,
 ) -> Any:
     """Poll Stripe Test Clock until its status becomes 'ready' or timeout expires."""
     timeout = (
@@ -41,6 +44,8 @@ def _wait_for_test_clock_ready(
     deadline = time.monotonic() + timeout
 
     while True:
+        if heartbeat is not None:
+            heartbeat()
         clock = client.retrieve_test_clock(test_clock_id)
         status = getattr(clock, "status", None)
         if status == "ready":
@@ -109,68 +114,149 @@ def _collect_new_invoices(
     return collected
 
 
+def _emit_checkpoint(
+    on_checkpoint: Callable[[dict[str, Any], str], None] | None,
+    checkpoint_data: dict[str, Any],
+    stage: str,
+) -> None:
+    if on_checkpoint is not None:
+        on_checkpoint(dict(checkpoint_data), stage)
+
+
 def run_simulation(
     client: StripeSandboxClient,
     *,
     execution_id: UUID,
     suite_name: str,
     proposed_config: BillingConfiguration,
+    checkpoint: dict[str, Any] | None = None,
+    on_checkpoint: Callable[[dict[str, Any], str], None] | None = None,
+    heartbeat: Callable[[], None] | None = None,
 ) -> SimulationEvidence:
-    """Execute a full Stripe Test Clock subscription lifecycle simulation."""
-    frozen_start = int(time.time())
-
-    clock = client.create_test_clock(
-        frozen_time=frozen_start,
-        name=f"BillPilot {suite_name}",
-        execution_id=execution_id,
-    )
-    customer = client.create_customer(
-        test_clock_id=clock.id,
-        name=f"BillPilot Customer {suite_name}",
-        execution_id=execution_id,
-    )
-    product = client.create_product(
-        name=f"BillPilot {suite_name}",
-        execution_id=execution_id,
-    )
-    price = client.create_recurring_price(
-        product_id=product.id,
-        unit_amount=proposed_config.recurring_price_minor,
-        currency=proposed_config.currency,
-        interval=proposed_config.billing_interval,
-        execution_id=execution_id,
-    )
-
-    coupon_id: str | None = None
-    if proposed_config.discount_enabled:
-        duration = (
-            "once" if proposed_config.discount_duration_months == 1 else "repeating"
+    """Execute or safely resume a Stripe Test Clock subscription lifecycle simulation."""
+    cp: dict[str, Any] = dict(checkpoint or {})
+    has_any_resource = any(
+        cp.get(k)
+        for k in (
+            "test_clock_id",
+            "customer_id",
+            "product_id",
+            "price_id",
+            "subscription_id",
         )
-        coupon = client.create_coupon(
-            percent_off=proposed_config.discount_percent,
-            duration=duration,
-            duration_in_months=(
-                proposed_config.discount_duration_months
-                if duration == "repeating"
-                else None
-            ),
+    )
+    has_all_core_resources = all(
+        cp.get(k)
+        for k in (
+            "test_clock_id",
+            "customer_id",
+            "product_id",
+            "price_id",
+            "subscription_id",
+            "frozen_start",
+        )
+    )
+
+    if has_any_resource and not has_all_core_resources:
+        raise StripeRequestError(
+            "Incomplete Stripe simulation checkpoint cannot be safely reconciled without risking duplicate resources. Start a new execution."
+        )
+
+    if has_all_core_resources:
+        clock_id = str(cp["test_clock_id"])
+        customer_id = str(cp["customer_id"])
+        product_id = str(cp["product_id"])
+        price_id = str(cp["price_id"])
+        coupon_id = str(cp["coupon_id"]) if cp.get("coupon_id") else None
+        subscription_id = str(cp["subscription_id"])
+        frozen_start = int(cp["frozen_start"])
+
+        # Verify existing Test Clock and Subscription before resuming.
+        _wait_for_test_clock_ready(client, clock_id, heartbeat=heartbeat)
+        client.retrieve_subscription(subscription_id)
+    else:
+        frozen_start = int(time.time())
+        clock = client.create_test_clock(
+            frozen_time=frozen_start,
+            name=f"BillPilot {suite_name}",
             execution_id=execution_id,
         )
-        coupon_id = coupon.id
+        clock_id = clock.id
+        cp["test_clock_id"] = clock_id
+        cp["frozen_start"] = frozen_start
+        _emit_checkpoint(on_checkpoint, cp, "provisioning_clock")
 
-    subscription = client.create_subscription(
-        customer_id=customer.id,
-        price_id=price.id,
-        quantity=proposed_config.quantity,
-        trial_period_days=proposed_config.trial_days,
-        coupon_id=coupon_id,
-        execution_id=execution_id,
-    )
+        customer = client.create_customer(
+            test_clock_id=clock_id,
+            name=f"BillPilot Customer {suite_name}",
+            execution_id=execution_id,
+        )
+        customer_id = customer.id
+        cp["customer_id"] = customer_id
+
+        product = client.create_product(
+            name=f"BillPilot {suite_name}",
+            execution_id=execution_id,
+        )
+        product_id = product.id
+        cp["product_id"] = product_id
+
+        price = client.create_recurring_price(
+            product_id=product_id,
+            unit_amount=proposed_config.recurring_price_minor,
+            currency=proposed_config.currency,
+            interval=proposed_config.billing_interval,
+            execution_id=execution_id,
+        )
+        price_id = price.id
+        cp["price_id"] = price_id
+
+        coupon_id = None
+        if proposed_config.discount_enabled:
+            duration = (
+                "once" if proposed_config.discount_duration_months == 1 else "repeating"
+            )
+            coupon = client.create_coupon(
+                percent_off=proposed_config.discount_percent,
+                duration=duration,
+                duration_in_months=(
+                    proposed_config.discount_duration_months
+                    if duration == "repeating"
+                    else None
+                ),
+                execution_id=execution_id,
+            )
+            coupon_id = coupon.id
+        cp["coupon_id"] = coupon_id
+
+        subscription = client.create_subscription(
+            customer_id=customer_id,
+            price_id=price_id,
+            quantity=proposed_config.quantity,
+            trial_period_days=proposed_config.trial_days,
+            coupon_id=coupon_id,
+            execution_id=execution_id,
+        )
+        subscription_id = subscription.id
+        cp["subscription_id"] = subscription_id
+        _emit_checkpoint(on_checkpoint, cp, "creating_subscription")
 
     seen_invoice_ids: set[str] = set()
-    initial_invoices = _collect_new_invoices(
-        client, subscription.id, seen_invoice_ids
-    )
+    if cp.get("initial_invoices") is not None:
+        initial_invoices = [
+            InvoiceEvidence.model_validate(item) for item in cp["initial_invoices"]
+        ]
+        seen_invoice_ids.update(
+            inv.invoice_id for inv in initial_invoices if inv.invoice_id
+        )
+    else:
+        initial_invoices = _collect_new_invoices(
+            client, subscription_id, seen_invoice_ids
+        )
+        cp["initial_invoices"] = [
+            inv.model_dump(mode="json") for inv in initial_invoices
+        ]
+        _emit_checkpoint(on_checkpoint, cp, "collecting_trial_invoice")
 
     if proposed_config.trial_days > 0:
         first_paid_target = (
@@ -178,50 +264,74 @@ def run_simulation(
             + (proposed_config.trial_days * SECONDS_PER_DAY)
             + TRIAL_END_BUFFER_SECONDS
         )
-        client.advance_test_clock(
-            test_clock_id=clock.id,
-            frozen_time=first_paid_target,
-            execution_id=execution_id,
-            stage="first-paid",
-        )
-        _wait_for_test_clock_ready(client, clock.id)
-        first_paid_invoices = _collect_new_invoices(
-            client, subscription.id, seen_invoice_ids
-        )
-        for idx, inv in enumerate(first_paid_invoices):
-            if inv.status == "open" and inv.invoice_id:
-                client.pay_invoice_out_of_band(
-                    invoice_id=inv.invoice_id,
-                    execution_id=execution_id,
-                )
-                first_paid_invoices[idx] = _to_invoice_evidence(
-                    client, inv.invoice_id
-                )
+        if cp.get("first_paid_invoices") is not None:
+            first_paid_invoices = [
+                InvoiceEvidence.model_validate(item)
+                for item in cp["first_paid_invoices"]
+            ]
+            seen_invoice_ids.update(
+                inv.invoice_id for inv in first_paid_invoices if inv.invoice_id
+            )
+        else:
+            _emit_checkpoint(on_checkpoint, cp, "advancing_first_paid")
+            client.advance_test_clock(
+                test_clock_id=clock_id,
+                frozen_time=first_paid_target,
+                execution_id=execution_id,
+                stage="first-paid",
+            )
+            _wait_for_test_clock_ready(client, clock_id, heartbeat=heartbeat)
+            first_paid_invoices = _collect_new_invoices(
+                client, subscription_id, seen_invoice_ids
+            )
+            for idx, inv in enumerate(first_paid_invoices):
+                if inv.status == "open" and inv.invoice_id:
+                    client.pay_invoice_out_of_band(
+                        invoice_id=inv.invoice_id,
+                        execution_id=execution_id,
+                    )
+                    first_paid_invoices[idx] = _to_invoice_evidence(
+                        client, inv.invoice_id
+                    )
+            cp["first_paid_invoices"] = [
+                inv.model_dump(mode="json") for inv in first_paid_invoices
+            ]
+            _emit_checkpoint(on_checkpoint, cp, "collecting_first_paid")
         renewal_base = first_paid_target
     else:
         first_paid_invoices = list(initial_invoices)
         renewal_base = frozen_start
 
-    renewal_target = renewal_base + (RENEWAL_ADVANCE_DAYS * SECONDS_PER_DAY)
-    client.advance_test_clock(
-        test_clock_id=clock.id,
-        frozen_time=renewal_target,
-        execution_id=execution_id,
-        stage="renewal",
-    )
-    _wait_for_test_clock_ready(client, clock.id)
-    renewal_invoices = _collect_new_invoices(
-        client, subscription.id, seen_invoice_ids
-    )
+    if cp.get("renewal_invoices") is not None:
+        renewal_invoices = [
+            InvoiceEvidence.model_validate(item) for item in cp["renewal_invoices"]
+        ]
+    else:
+        renewal_target = renewal_base + (RENEWAL_ADVANCE_DAYS * SECONDS_PER_DAY)
+        _emit_checkpoint(on_checkpoint, cp, "advancing_renewal")
+        client.advance_test_clock(
+            test_clock_id=clock_id,
+            frozen_time=renewal_target,
+            execution_id=execution_id,
+            stage="renewal",
+        )
+        _wait_for_test_clock_ready(client, clock_id, heartbeat=heartbeat)
+        renewal_invoices = _collect_new_invoices(
+            client, subscription_id, seen_invoice_ids
+        )
+        cp["renewal_invoices"] = [
+            inv.model_dump(mode="json") for inv in renewal_invoices
+        ]
+        _emit_checkpoint(on_checkpoint, cp, "collecting_renewal")
 
     return SimulationEvidence(
         livemode=False,
-        test_clock_id=clock.id,
-        customer_id=customer.id,
-        product_id=product.id,
-        price_id=price.id,
+        test_clock_id=clock_id,
+        customer_id=customer_id,
+        product_id=product_id,
+        price_id=price_id,
         coupon_id=coupon_id,
-        subscription_id=subscription.id,
+        subscription_id=subscription_id,
         initial_invoices=initial_invoices,
         first_paid_invoices=first_paid_invoices,
         renewal_invoices=renewal_invoices,

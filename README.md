@@ -22,7 +22,7 @@ Subscription pricing changes—new free trials, introductory discounts, and rene
 **BillPilot** lets global SaaS, fintech, and release/QA teams (targeting US, UK, and EU software businesses):
 1. Submit an **intended natural-language billing policy** independently from a **proposed Stripe configuration**.
 2. Use **Gemini (`gemini-3.1-flash-lite`)** to extract structured rules, detect ambiguities, and generate lifecycle scenarios.
-3. Simulate the proposed configuration against **Stripe Test Clocks** in an isolated sandbox.
+3. Enqueue an asynchronous simulation (`HTTP 202 Accepted`) onto the durable PostgreSQL `execution_jobs` queue (`SELECT FOR UPDATE SKIP LOCKED`), processed by the FastAPI `lifespan` background worker against **Stripe Test Clocks** with stage checkpoints and lease recovery, while Flutter polls every 3s.
 4. Verify actual Stripe invoices using a **100% deterministic minor-unit Python engine** (AI never decides `PASS` or `FAIL`).
 5. Review evidence-grounded **AI root cause analysis** and prepare a corrected draft in one click.
 
@@ -30,7 +30,8 @@ Subscription pricing changes—new free trials, introductory discounts, and rene
 
 - **Frontend**: Flutter Web (`3.41.6`), Material 3, Clean Architecture, `flutter_bloc`/Cubit, `Dio`, `GoRouter`, `GetIt` (Firebase Hosting)
 - **Backend**: Python, FastAPI, Pydantic v2, SQLAlchemy 2.x, Psycopg 3, Alembic (Render Free Web Service)
-- **Database**: Supabase PostgreSQL
+- **Database & Migrations**: Supabase PostgreSQL (`alembic` head `5d8e2f1a9b3c`)
+- **CI/CD**: GitHub Actions (`.github/workflows/ci.yml`) running `backend-ci` (Python 3.12 + PostgreSQL 16 + `pytest -v`, 107 tests when `TEST_DATABASE_URL` is set) and `frontend-ci` (Flutter `3.41.6` analyze, 55 tests, and production web build)
 - **AI**: Google GenAI SDK (`gemini-3.1-flash-lite`)
 - **Payments & Simulation**: Stripe Test Clocks, Customers, Products, Prices, Subscriptions, Coupons, Invoices, Billing Meters (`billingcrash_completed_test_suites`), Hosted Invoice Pages, and verified Webhooks
 - **Proposed Monetization**: **$2.00 USD per eligible completed financial test suite** (proposed business model, not validated market demand)
@@ -42,7 +43,7 @@ Subscription pricing changes—new free trials, introductory discounts, and rene
 - [JUDGE_QA.md](JUDGE_QA.md) — 20 technical & business Q&A answers
 - [DEPLOYMENT.md](DEPLOYMENT.md) — Render, Supabase, Firebase Hosting, & Stripe webhook guide
 - **Security**: All Stripe/Gemini/DB secrets live strictly on the backend; business endpoints require HS256 JWTs with Argon2 password hashing, rate limits, execution caps, strict CORS, and Stripe webhook signature verification.
-- **Known Limitations**: MVP supports USD, monthly billing, quantity 1, tax disabled, free trials, and first-paid-month percentage discounts in an isolated Stripe sandbox; Render Free tier has 30–50s cold starts after idle periods.
+- **Known Limitations**: MVP supports USD, monthly billing, quantity 1, tax disabled, free trials, and first-paid-month percentage discounts in an isolated Stripe sandbox; single demo workspace account; Render Free tier suspends after 15 minutes of inactivity (30–50s cold start, interrupted worker jobs recover via 120s lease expiration on wake-up).
 
 ## Project Structure
 

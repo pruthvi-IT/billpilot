@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -104,6 +104,22 @@ def record_and_report_usage_for_execution(
             try:
                 db.commit()
                 db.refresh(usage_event)
+            except IntegrityError as exc:
+                db.rollback()
+                raced_existing = db.scalar(
+                    select(UsageEvent).where(UsageEvent.execution_id == execution_id)
+                )
+                if raced_existing is not None:
+                    if raced_existing.status == "reported":
+                        return raced_existing
+                    usage_event = raced_existing
+                else:
+                    if raise_on_ineligible:
+                        raise HTTPException(
+                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            detail="Failed to persist usage event.",
+                        ) from exc
+                    return None
             except SQLAlchemyError as exc:
                 db.rollback()
                 if raise_on_ineligible:

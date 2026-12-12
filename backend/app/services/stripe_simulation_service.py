@@ -61,6 +61,58 @@ def _wait_for_test_clock_ready(
         time.sleep(poll_interval)
 
 
+def _extract_id(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned or None
+    if isinstance(value, dict):
+        return _extract_id(value.get("id"))
+    return _extract_id(getattr(value, "id", None))
+
+
+def _extract_invoice_subscription_id(detailed: Any) -> str | None:
+    direct = _extract_id(getattr(detailed, "subscription", None))
+    if direct:
+        return direct
+    parent = getattr(detailed, "parent", None)
+    if parent is not None:
+        sub_details = getattr(parent, "subscription_details", None)
+        if sub_details is not None:
+            from_parent = _extract_id(getattr(sub_details, "subscription", None))
+            if from_parent:
+                return from_parent
+    lines_obj = getattr(detailed, "lines", None)
+    raw_lines = getattr(lines_obj, "data", []) if lines_obj is not None else []
+    for line in raw_lines:
+        line_sub = _extract_id(getattr(line, "subscription", None))
+        if line_sub:
+            return line_sub
+        line_parent = getattr(line, "parent", None)
+        if line_parent is not None:
+            sub_item = getattr(line_parent, "subscription_item_details", None)
+            if sub_item is not None:
+                from_line = _extract_id(getattr(sub_item, "subscription", None))
+                if from_line:
+                    return from_line
+    return None
+
+
+def _extract_subscription_period_end(subscription: Any) -> int | None:
+    direct = getattr(subscription, "current_period_end", None)
+    if isinstance(direct, int) and direct > 0:
+        return direct
+    items = getattr(subscription, "items", None)
+    item_data = getattr(items, "data", None) if items is not None else None
+    if isinstance(item_data, list):
+        for item in item_data:
+            item_end = getattr(item, "current_period_end", None)
+            if isinstance(item_end, int) and item_end > 0:
+                return item_end
+    return None
+
+
 def _to_invoice_evidence(client: StripeSandboxClient, raw_invoice: Any) -> InvoiceEvidence:
     invoice_id = raw_invoice if isinstance(raw_invoice, str) else getattr(raw_invoice, "id", "")
     detailed = client.retrieve_invoice(invoice_id) if invoice_id else raw_invoice
@@ -83,8 +135,8 @@ def _to_invoice_evidence(client: StripeSandboxClient, raw_invoice: Any) -> Invoi
 
     return InvoiceEvidence(
         invoice_id=invoice_id,
-        customer_id=getattr(detailed, "customer", None),
-        subscription_id=getattr(detailed, "subscription", None),
+        customer_id=_extract_id(getattr(detailed, "customer", None)),
+        subscription_id=_extract_invoice_subscription_id(detailed),
         status=getattr(detailed, "status", None),
         amount_due_minor=int(getattr(detailed, "amount_due", 0) or 0),
         amount_paid_minor=int(getattr(detailed, "amount_paid", 0) or 0),
@@ -307,7 +359,12 @@ def run_simulation(
             InvoiceEvidence.model_validate(item) for item in cp["renewal_invoices"]
         ]
     else:
-        renewal_target = renewal_base + (RENEWAL_ADVANCE_DAYS * SECONDS_PER_DAY)
+        sub_for_period = client.retrieve_subscription(subscription_id)
+        stripe_period_end = _extract_subscription_period_end(sub_for_period)
+        if stripe_period_end is not None and stripe_period_end >= renewal_base:
+            renewal_target = stripe_period_end + TRIAL_END_BUFFER_SECONDS
+        else:
+            renewal_target = renewal_base + (RENEWAL_ADVANCE_DAYS * SECONDS_PER_DAY)
         _emit_checkpoint(on_checkpoint, cp, "advancing_renewal")
         client.advance_test_clock(
             test_clock_id=clock_id,

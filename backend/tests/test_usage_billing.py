@@ -225,3 +225,57 @@ def test_billing_invoice_preview_endpoint(
     assert body["amount_due_minor"] == 200
     assert body["currency"] == "USD"
     assert len(body["lines"]) == 1
+
+
+def test_usage_billing_concurrent_integrity_conflict_returns_existing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify IntegrityError on concurrent UsageEvent insert rolls back and returns existing event."""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+    from app.models.test_execution import TestExecution
+    from app.models.test_result import TestResult
+    from app.models.usage_event import UsageEvent
+    from app.services import usage_billing_service
+
+    monkeypatch.setattr(settings, "billing_usage_reporting_enabled", False)
+    exec_id = uuid4()
+    execution = TestExecution(
+        id=exec_id,
+        test_suite_id=uuid4(),
+        status="completed",
+        input_snapshot={"simulation_evidence": {"test_clock_id": "clock_1"}},
+    )
+    result = TestResult(
+        id=uuid4(),
+        execution_id=exec_id,
+        scenario_id=uuid4(),
+        assertion_key="free_trial_invoice_amount",
+        status="pass",
+        currency="USD",
+    )
+    existing_usage = UsageEvent(
+        id=uuid4(),
+        execution_id=exec_id,
+        stripe_customer_id="cus_paying_1",
+        stripe_event_identifier=f"billpilot_exec_{exec_id}",
+        meter_event_name="billingcrash_completed_test_suites",
+        quantity=1,
+        unit_price_minor=200,
+        currency="USD",
+        status="reported",
+        retry_count=0,
+        reported_at=datetime.now(UTC),
+    )
+
+    mock_db = MagicMock(spec=Session)
+    mock_db.get.return_value = execution
+    mock_db.scalars.return_value.all.return_value = [result]
+    mock_db.scalar.side_effect = [None, existing_usage]
+    mock_db.commit.side_effect = IntegrityError("INSERT", {}, Exception("UniqueViolation"))
+
+    event = usage_billing_service.record_and_report_usage_for_execution(mock_db, exec_id)
+    mock_db.rollback.assert_called_once()
+    assert event is existing_usage

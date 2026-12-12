@@ -79,7 +79,11 @@ def _build_report_from_results(
             total_underbilling += abs(r.difference_amount_minor)
 
     if not results:
-        outcome = "pending" if execution.status in {"pending", "running"} else "inconclusive"
+        outcome = (
+            "pending"
+            if execution.status in {"pending", "queued", "running"}
+            else "inconclusive"
+        )
     elif errors > 0 or skipped > 0:
         outcome = "inconclusive"
     elif failed > 0:

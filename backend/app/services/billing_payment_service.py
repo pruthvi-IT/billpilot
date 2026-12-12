@@ -364,7 +364,7 @@ def sync_customer_invoices(
             subscription_id=subscription_id,
         ):
             continue
-        records.append(_reconcile_invoice_record(db, raw_inv))
+        records.append(_reconcile_invoice_record(db, raw_inv, lock_row=True))
 
     try:
         db.commit()

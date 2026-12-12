@@ -3,7 +3,8 @@
 ## 1. Architecture Overview
 - **Frontend**: Flutter Web hosted on **Firebase Hosting** (Spark plan).
 - **Backend**: FastAPI (`backend/app/main.py`) hosted on **Render** (Free Web Service).
-- **Database**: **Supabase PostgreSQL** (Free plan) via SQLAlchemy 2.x + Psycopg 3 + Alembic (`2aee28e9fd5f`).
+- **Database**: **Supabase PostgreSQL** (Free plan) via SQLAlchemy 2.x + Psycopg 3 + Alembic (`5d8e2f1a9b3c`).
+- **Execution Engine**: Asynchronous `HTTP 202` enqueue (`POST /api/v1/test-suites/{suite_id}/executions`) backed by a durable PostgreSQL `execution_jobs` queue (`SELECT FOR UPDATE SKIP LOCKED`), FastAPI `lifespan` background worker (`EXECUTION_WORKER_ENABLED=true`), Stripe checkpoint recovery, and 3s Flutter polling.
 - **AI**: Google GenAI SDK (`gemini-3.1-flash-lite`) via backend only.
 - **Billing & Simulation**: Stripe Sandbox Test Clocks, Billing Meters (`billingcrash_completed_test_suites`), Hosted Invoice Pages, and verified webhooks.
 
@@ -34,7 +35,7 @@
    alembic current
    alembic heads
    ```
-   Expected head: `2aee28e9fd5f (head)`.
+   Expected head: `5d8e2f1a9b3c (head)`.
 3. If applying pending migrations against Supabase:
    ```bash
    alembic upgrade head
@@ -135,4 +136,15 @@ Expected ready: `{"status":"ready","database":"connected"}`
 - **Render Free Cold Starts & Suspension**: Services sleep after 15 minutes of inactivity and may take 30–50 seconds on the first request. Because the background `ExecutionWorker` runs inside the FastAPI web service lifespan (`EXECUTION_WORKER_ENABLED=true`, polling every `2.0s`), Render free-tier suspension pauses in-memory polling; any interrupted job has a `120s` lease (`EXECUTION_JOB_LEASE_SECONDS=120`, heartbeat every `20.0s`) and is automatically reclaimed and resumed from its persisted Stripe checkpoint once the service wakes up.
 - **Retry & Polling Defaults**: Jobs retry transient Stripe/network errors up to `EXECUTION_JOB_MAX_ATTEMPTS=3` with exponential backoff (`EXECUTION_JOB_RETRY_BASE_SECONDS=5.0`). Flutter polls `GET /api/v1/executions/{id}` every `3s` (backing off up to `15s` on transient errors).
 - **No Auto-Retry on Mutations**: Payment calls are never auto-retried on timeout; execution creation supports `Idempotency-Key` and PostgreSQL partial unique indexes to prevent duplicate active runs or $2 usage charges.
-- **Rollback**: Redeploy a previous Render commit from the Render Dashboard, or run `firebase hosting:rollback` for the frontend.
+
+---
+
+## 9. GitHub Actions CI & Release Rollback Plan
+- **Automated CI (`.github/workflows/ci.yml`)**: Runs on every push and pull request to `main`:
+  - `backend-ci`: Python 3.12 + PostgreSQL 16 service container, `alembic upgrade head`, and full `pytest -v` including PostgreSQL concurrency tests (`TEST_DATABASE_URL`).
+  - `frontend-ci`: Flutter `3.41.6`, `flutter pub get`, `flutter analyze`, `flutter test`, and production `flutter build web --release`.
+- **Last Known Stable Production Commit**: `cdce3ff` (deployed to Render and Firebase Hosting `https://billpilot-ai.web.app`).
+- **Render Rollback**: Open Render Dashboard → `billpilot-api` → **Events** → **Rollback** to commit `cdce3ff` (or `8894b23`).
+- **Firebase Hosting Rollback**: Run `firebase hosting:rollback --project billpilot-ai` (or redeploy a previous release from Firebase Console → Hosting → Release history).
+- **Database Migration Compatibility**: Migrations `4c9d1e2f3a4b` and `5d8e2f1a9b3c` are strictly additive and backward-compatible; avoid running `alembic downgrade` against production Supabase unless a schema rollback is explicitly required.
+- **Demo Fallback**: Completed demo execution `6a104e88-dedb-4a4a-ba94-b2ae6bbe22bc` (with persisted Stripe evidence, financial report, and usage record) remains directly accessible in read-only mode if external Stripe/Gemini services experience an outage.

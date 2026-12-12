@@ -58,6 +58,18 @@ services:
         value: "5"
       - key: MAX_AI_REQUESTS_PER_MINUTE
         value: "5"
+      - key: EXECUTION_WORKER_ENABLED
+        value: "true"
+      - key: EXECUTION_WORKER_POLL_INTERVAL_SECONDS
+        value: "2.0"
+      - key: EXECUTION_JOB_LEASE_SECONDS
+        value: "120"
+      - key: EXECUTION_JOB_HEARTBEAT_SECONDS
+        value: "20.0"
+      - key: EXECUTION_JOB_MAX_ATTEMPTS
+        value: "3"
+      - key: EXECUTION_JOB_RETRY_BASE_SECONDS
+        value: "5.0"
       - key: MAX_EXECUTIONS_PER_HOUR
         value: "5"
       - key: MAX_CONCURRENT_EXECUTIONS

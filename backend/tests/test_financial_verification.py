@@ -278,3 +278,15 @@ def test_clouddesk_execution_verification_and_report_api(fake_db: FakeSession) -
     finally:
         lock.release()
     assert conflict.status_code == 409
+
+
+def test_queued_execution_report_shows_pending_outcome(fake_db: FakeSession) -> None:
+    """Verify queued executions report financial_outcome='pending' rather than 'inconclusive'."""
+    suite_id = _create_approved_suite(fake_db)
+    exec_resp = client.post(f"/api/v1/test-suites/{suite_id}/executions")
+    assert exec_resp.status_code == 202
+    exec_id = exec_resp.json()["id"]
+
+    report = client.get(f"/api/v1/executions/{exec_id}/report").json()
+    assert report["execution_status"] == "queued"
+    assert report["financial_outcome"] == "pending"

@@ -606,3 +606,76 @@ def test_postgresql_concurrent_execution_creation_and_skip_locked() -> None:
             db.query(Project).filter(Project.id == proj_id).delete()
             db.commit()
         engine.dispose()
+
+
+def test_simulation_uses_stripe_period_end_and_parent_subscription_shape() -> None:
+    """Verify renewal uses actual Stripe current_period_end and extracts 2025+ parent subscription."""
+    from app.services.stripe_simulation_service import (
+        TRIAL_END_BUFFER_SECONDS,
+        _to_invoice_evidence,
+    )
+
+    mock_client = MagicMock(spec=StripeSandboxClient)
+    inv_2025 = SimpleNamespace(
+        id="in_2025_shape",
+        customer=SimpleNamespace(id="cus_obj_1"),
+        subscription=None,
+        parent=SimpleNamespace(
+            subscription_details=SimpleNamespace(subscription="sub_2025_1")
+        ),
+        status="paid",
+        amount_due=2900,
+        amount_paid=2900,
+        subtotal=2900,
+        total=2900,
+        currency="usd",
+        billing_reason="subscription_cycle",
+        created=5000,
+        livemode=False,
+        lines=SimpleNamespace(data=[]),
+    )
+    mock_client.retrieve_invoice.return_value = inv_2025
+    evidence = _to_invoice_evidence(mock_client, "in_2025_shape")
+    assert evidence.customer_id == "cus_obj_1"
+    assert evidence.subscription_id == "sub_2025_1"
+
+    # Verify renewal target uses Stripe subscription current_period_end instead of fixed 32 days.
+    mock_client.reset_mock()
+    mock_client.create_test_clock.return_value = SimpleNamespace(id="clock_p", livemode=False)
+    mock_client.create_customer.return_value = SimpleNamespace(id="cus_p", livemode=False)
+    mock_client.create_product.return_value = SimpleNamespace(id="prod_p", livemode=False)
+    mock_client.create_recurring_price.return_value = SimpleNamespace(id="price_p", livemode=False)
+    mock_client.create_subscription.return_value = SimpleNamespace(id="sub_p", livemode=False)
+    mock_client.retrieve_test_clock.return_value = SimpleNamespace(id="clock_p", status="ready")
+
+    custom_period_end = 2_000_000_000
+    mock_client.retrieve_subscription.return_value = SimpleNamespace(
+        id="sub_p",
+        current_period_end=custom_period_end,
+    )
+    mock_client.list_subscription_invoices.return_value = []
+
+    proposed = BillingConfiguration(
+        currency="USD",
+        recurring_price_minor=2900,
+        billing_interval="month",
+        trial_days=0,
+        discount_enabled=False,
+        discount_percent=0,
+        discount_duration_months=0,
+        tax_enabled=False,
+        quantity=1,
+    )
+    with patch("app.services.stripe_simulation_service.time.time", return_value=1_997_500_000):
+        run_simulation(
+            mock_client,
+            execution_id=uuid4(),
+            suite_name="Period End Test",
+            proposed_config=proposed,
+        )
+
+    mock_client.advance_test_clock.assert_called_once()
+    assert (
+        mock_client.advance_test_clock.call_args.kwargs["frozen_time"]
+        == custom_period_end + TRIAL_END_BUFFER_SECONDS
+    )

@@ -38,10 +38,13 @@ Subscription pricing changes—new free trials, introductory discounts, and rene
 
 ## Hackathon Docs & Security
 
-- [HACKATHON_SUBMISSION.md](HACKATHON_SUBMISSION.md) — Submission summary & verified CloudDesk evidence
-- [DEMO_SCRIPT.md](DEMO_SCRIPT.md) — 30s / 3m / 5m demo script & fallback plan
-- [JUDGE_QA.md](JUDGE_QA.md) — 20 technical & business Q&A answers
-- [DEPLOYMENT.md](DEPLOYMENT.md) — Render, Supabase, Firebase Hosting, & Stripe webhook guide
+- [PITCH.md](PITCH.md) — 15s / 30s / 3m / 5m hackathon pitches
+- [DEMO_SCRIPT.md](DEMO_SCRIPT.md) — Live demonstration script & fallback strategies
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Full system & Mermaid sequence diagrams
+- [HACKATHON_SUBMISSION.md](HACKATHON_SUBMISSION.md) — Copy-ready submission & verified CloudDesk evidence
+- [JUDGE_QA.md](JUDGE_QA.md) — 32 technical & business Q&A answers
+- [FINAL_CHECKLIST.md](FINAL_CHECKLIST.md) — Pre-demo & submission readiness checklist
+- [DEPLOYMENT.md](DEPLOYMENT.md) — Render, Supabase, Firebase Hosting, CI/CD, & Stripe webhook guide
 - **Security**: All Stripe/Gemini/DB secrets live strictly on the backend; business endpoints require HS256 JWTs with Argon2 password hashing, rate limits, execution caps, strict CORS, and Stripe webhook signature verification.
 - **Known Limitations**: MVP supports USD, monthly billing, quantity 1, tax disabled, free trials, and first-paid-month percentage discounts in an isolated Stripe sandbox; single demo workspace account; Render Free tier suspends after 15 minutes of inactivity (30–50s cold start, interrupted worker jobs recover via 120s lease expiration on wake-up).
 

@@ -1,61 +1,85 @@
-# BillPilot — Judge Q&A
+# BillPilot — Judge Q&A (32 Questions)
 
+## Problem Validation & Differentiation
 1. **What problem does BillPilot solve?**
-   It catches subscription billing configuration discrepancies (like missing promotional discounts, wrong trial durations, or incorrect renewal prices) in an isolated Stripe sandbox before they reach production customers.
+   It catches subscription billing configuration discrepancies (missing promotional discounts, wrong trial durations, or incorrect renewal prices) in an isolated Stripe sandbox before they reach production customers.
+2. **How painful is this problem in real SaaS teams?**
+   Product and finance teams write pricing rules in plain English while engineers configure Stripe manually. A single missed introductory discount across 1,000 customers ($5.80/customer = $5,800) causes refunds, support tickets, and churn.
+3. **Why not use Stripe Test Clocks directly?**
+   Stripe Test Clocks provide the time-advancement primitive, but engineers still have to script customers, prices, coupons, and subscriptions, advance clocks per cycle, parse invoices, and compare totals by hand. BillPilot automates the entire workflow from business policy to evidence-backed report.
+4. **How is BillPilot different from unit tests or manual QA?**
+   Unit tests mock Stripe and miss real Stripe configuration behavior. Manual QA is slow and mixes intended policy with current Stripe settings. BillPilot keeps business intent independent from proposed Stripe config and verifies real Stripe invoices.
+5. **Who are your competitors, and how do you differ?**
+   Teams today rely on ad-hoc QA scripts, manual Stripe Dashboard checks, or general API test runners. BillPilot is purpose-built for subscription pricing intent → Stripe Test Clock simulation → deterministic minor-unit financial assertions.
 
-2. **Who is the target customer?**
-   Global SaaS, subscription software, fintech, and release/QA engineering teams (especially in the US, UK, and Europe) shipping new pricing plans or promotional offers.
+## Target Customers & Go-To-Market
+6. **Who is the target customer?**
+   Global SaaS, subscription software, fintech, release/QA, and billing platform engineering teams (especially in the US, UK, and Europe) shipping new pricing plans or promotional offers.
+7. **How would you acquire international customers?**
+   Developer-first distribution via Stripe App Marketplace, engineering communities, technical guides on Stripe billing regression testing, and self-serve sandbox onboarding for US/UK/EU SaaS teams.
 
-3. **Why would customers pay for this?**
-   A single missed introductory discount or trial misconfiguration across hundreds of subscribers costs far more in refunds, churn, and support overhead than $2 per pre-release validation suite.
+## Business Model & Pricing
+8. **How does BillPilot make money?**
+   Usage-based billing: **$2.00 USD per eligible completed financial test suite** via Stripe Billing Meters (`billingcrash_completed_test_suites`).
+9. **Is the $2 pricing validated by market demand?**
+   No—$2 per completed test suite is a proposed hackathon business model for demonstration, not validated market demand.
+10. **Why charge on failed financial suites too?**
+    Catching a billing bug before launch is the core value BillPilot delivers. Infrastructure failures, cancelled/queued runs, AI policy analysis, scenario generation, and report viewing are never billed.
 
-4. **Why is AI necessary?**
-   Product and finance teams write pricing requirements in natural language. Gemini converts unstructured policies into structured rules, flags missing or contradictory requirements, drafts lifecycle scenarios, and explains verified discrepancies in plain English.
+## Stripe Integration
+11. **How does BillPilot use Stripe?**
+    It uses Stripe Test Clocks, Customers, Products, Prices, Coupons, Subscriptions, and Invoices for isolated simulations, plus Stripe Billing Meters, Hosted Invoice Pages, and verified Webhooks for BillPilot's own usage monetization.
+12. **How do you prevent simulation resources from polluting paying customer billing?**
+    Simulations create temporary test-clock customers (`cus_...`), while monetization bills a separate configured paying customer (`STRIPE_BILLING_CUSTOMER_ID` / `STRIPE_BILLING_SUBSCRIPTION_ID`). Invoice sync, listing, and webhooks reject any invoice outside the paying account.
+13. **Does BillPilot support Stripe's newer API invoice shapes?**
+    Yes—our invoice parser extracts subscription IDs from both legacy `invoice.subscription` and newer `invoice.parent.subscription_details.subscription` (and line-item parents) used in Stripe SDK 17.x / 2025+ APIs.
 
-5. **Why not use Stripe Test Clocks directly?**
-   Stripe Test Clocks provide the time-advancement primitive, but engineers still have to manually script customers/prices/coupons, advance clocks per cycle, parse invoices, and compare totals by hand. BillPilot automates the entire workflow from business policy to evidence-backed report.
+## Gemini Integration & Hallucination Prevention
+14. **Why is Gemini necessary instead of simple regex/forms?**
+    Product and finance teams write pricing policies in unstructured natural language. Gemini converts messy requirements into structured rules, flags missing or contradictory clauses (`needs_clarification`), drafts scenarios, and explains verified discrepancies.
+15. **What prevents AI hallucinations from affecting financial results?**
+    Gemini never computes authoritative expected amounts and never decides `PASS` or `FAIL`. Deterministic Python calculates expected minor-unit amounts and compares actual Stripe invoices independently.
+16. **How do you ground AI root cause analysis?**
+    `root_cause_analysis_service.py` sends only sanitized execution/invoice evidence (no secrets/PII) and rejects any Gemini finding that cites fabricated invoice IDs or invalid configuration fields.
+17. **What happens if Gemini is unavailable or hits quota?**
+    Deterministic financial verification and persisted financial reports remain 100% accessible independently of Gemini.
 
-6. **How is BillPilot different from manual regression testing?**
-   Manual tests hardcode assumptions and often mock Stripe. BillPilot derives expectations independently from the business policy, simulates against real Stripe sandbox APIs, and compares real Stripe invoices.
+## Financial Accuracy
+18. **How does BillPilot avoid floating-point rounding bugs?**
+    All monetary values are stored as PostgreSQL `BigInteger` and compared in pure Python integer minor units (`actual_amount_minor - expected_amount_minor`).
+19. **How do you handle monthly renewal dates across 28/30/31-day months?**
+    `stripe_simulation_service.py` retrieves the actual Stripe subscription's `current_period_end` before advancing the Test Clock to renewal rather than relying on a fixed 30- or 32-day assumption.
+20. **Can missing Stripe invoice evidence produce a false PASS?**
+    Never—missing, draft, void, currency-mismatched, livemode, or ambiguous multi-invoice evidence returns `error` (`inconclusive`), never `pass` or `fail`.
 
-7. **How does BillPilot verify financial correctness?**
-   Using a pure Python deterministic assertion engine (`financial_assertion_engine.py`) that compares expected vs. actual invoice totals in integer minor units (`actual_amount_minor - expected_amount_minor`) with zero floating-point math.
+## Usage Billing & Webhook Idempotency
+21. **How do you prevent duplicate $2 usage charges?**
+    `usage_events` enforces database unique constraints on `execution_id` and `stripe_event_identifier` (`billpilot_exec_{id}`), handles concurrent `IntegrityError` conflicts cleanly, and passes stable Stripe idempotency keys.
+22. **How do you handle out-of-order Stripe webhooks?**
+    `billing_payment_service.py` uses monotonic status ranks (`draft < open < void/uncollectible < paid`), `last_stripe_event_created_at`, and `SELECT ... FOR UPDATE` row locking so a delayed `invoice.finalized` cannot regress a `paid` invoice back to `open`.
+23. **How do you prevent duplicate webhook processing under concurrency?**
+    `webhook_events` enforces a unique constraint on `stripe_event_id`; concurrent `IntegrityError` conflicts roll back and return HTTP `200` (`duplicate=True`), while transient DB errors roll back atomically so Stripe can retry.
 
-8. **What prevents AI hallucinations from affecting financial results?**
-   Gemini never computes authoritative expected amounts and never decides `PASS` or `FAIL`. Deterministic Python calculates expected amounts from validated rules and evaluates actual Stripe invoices independently.
+## PostgreSQL Job Queue & Worker Recovery
+24. **Why use a PostgreSQL job queue instead of Redis/Celery?**
+    A durable `execution_jobs` table in Supabase PostgreSQL with `SELECT ... FOR UPDATE SKIP LOCKED` eliminates extra infrastructure and cost while guaranteeing atomic job claiming across workers.
+25. **How do you prevent HTTP timeouts during 60–180s Stripe Test Clock simulations?**
+    `POST /api/v1/test-suites/{suite_id}/executions` persists `TestExecution` + `ExecutionJob` atomically and returns `HTTP 202 Accepted` immediately. A FastAPI `lifespan` `ExecutionWorker` runs simulations in `asyncio.to_thread`, while Flutter polls every 3s.
+26. **What happens if the server restarts mid-simulation?**
+    Each job has a `120s` lease renewed via `20s` heartbeats, and each Stripe stage persists checkpoints (`clock_id`, `customer_id`, `subscription_id`, collected invoices). After restart, expired-lease jobs are reclaimed and resumed safely from checkpoints without creating duplicate Stripe resources.
 
-9. **How does BillPilot use Stripe?**
-   It uses Stripe Test Clocks, Customers, Products, Prices, Coupons, Subscriptions, and Invoices for isolated simulations, plus Stripe Billing Meters (`billingcrash_completed_test_suites`), Hosted Invoice Pages, and verified Webhooks for BillPilot's own usage-based monetization.
+## Security
+27. **How do you protect API keys and customer credentials?**
+    Stripe secret keys, webhook secrets, Gemini keys, and DB URLs live strictly on the FastAPI backend (verified absent from `build/web/main.dart.js`). Business endpoints require Argon2-backed HS256 JWTs, strict CORS, and rate limits.
+28. **Do you ever collect raw credit card details?**
+    No—all payments redirect to Stripe-hosted `invoice.stripe.com` pages, and payment confirmation is updated only via HMAC-verified Stripe webhooks.
 
-10. **How does usage-based monetization work?**
-    BillPilot records 1 usage unit (`$2.00 USD`) per eligible completed test suite execution (whether assertions pass or fail). Policy edits, Gemini analysis, scenario generation, cancelled/infra-failed runs, and report viewing are never billed.
-
-11. **How do you prevent duplicate charges?**
-    `usage_events` enforces unique constraints on both `execution_id` and `stripe_event_identifier`, `test_results` enforces a unique constraint on `(execution_id, scenario_id, assertion_key)`, `webhook_events` deduplicates by Stripe `event_id`, and the UI prevents duplicate submissions and hides `Pay Invoice` on previews or paid invoices.
-
-12. **How do you protect customer data?**
-    Stripe secret keys, webhook secrets, Gemini keys, and database credentials live strictly on the FastAPI backend. Business APIs require short-lived HS256 JWTs, CORS is restricted to the Firebase Hosting origins, and Flutter stores tokens in tab-scoped `sessionStorage` without collecting raw card details.
-
-13. **Can BillPilot test production application code?**
-    No—in the MVP, BillPilot validates supported Stripe subscription configurations in an isolated Stripe sandbox. It does not execute arbitrary customer application code or guarantee complete production correctness.
-
-14. **How would BillPilot scale?**
-    Stateless FastAPI workers behind a load balancer, async task queues for long-running Test Clock simulations, and Supabase/PostgreSQL connection pooling.
-
-15. **What are the current limitations?**
-    MVP scope supports USD, monthly billing intervals, quantity 1, tax disabled, free trials, and first-paid-month percentage discounts; Render Free tier has 30–50s cold starts after idle periods.
-
-16. **How would you acquire international customers?**
-    Developer-first distribution via Stripe App Marketplace / developer communities, technical content around Stripe billing regression testing, and self-serve sandbox onboarding for US/UK/EU SaaS teams.
-
-17. **Is the $2 pricing validated?**
-    No—$2 per completed test suite is a proposed hackathon business model for demonstration, not validated market demand.
-
-18. **What would you build next?**
-    Proration, plan upgrades/downgrades, annual billing, multi-seat quantities, Stripe Tax support, and a GitHub Action that runs BillPilot suites automatically on pricing config PRs.
-
-19. **How does the product handle failed simulations?**
-    Infrastructure-failed or cancelled executions are marked `failed`/`cancelled`, never reported as financially `passed`, and never billed.
-
-20. **What happens when Stripe or Gemini is unavailable?**
-    If Gemini fails or hits quota, deterministic financial verification and persisted reports remain fully accessible; if Stripe or the backend is unreachable, typed error states allow safe retries without duplicating mutations.
+## Scalability, Limitations & Roadmap
+29. **How would BillPilot scale beyond the hackathon MVP?**
+    By extracting `ExecutionWorker` into dedicated horizontal worker containers polling the same PostgreSQL `SKIP LOCKED` queue, alongside read replicas and multi-tenant organization isolation.
+30. **Can BillPilot test production application code?**
+    No—in the MVP, BillPilot validates supported Stripe subscription configurations in an isolated Stripe sandbox.
+31. **What are the current MVP limitations?**
+    Supports USD, monthly billing intervals, quantity 1, tax disabled, free trials, and first-paid-month percentage discounts; single demo workspace account; Render Free tier suspends after 15 minutes of inactivity (30–50s cold start).
+32. **What is on the future roadmap?**
+    Proration, plan upgrades/downgrades, annual plans, Stripe Tax support, multi-seat tiers, and automated GitHub PR billing regression checks.

@@ -50,7 +50,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Project "${created.name}" created.')),
       );
-      await _projectsCubit.loadProjects();
+      context.go(RouteNames.projectDetails(created.id));
     }
   }
 

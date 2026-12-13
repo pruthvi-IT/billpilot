@@ -53,7 +53,7 @@ class _DashboardPageState extends State<DashboardPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Project "${created.name}" created.')),
       );
-      await _dashboardCubit.refresh();
+      context.go(RouteNames.projectDetails(created.id));
     }
   }
 
